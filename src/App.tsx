@@ -64,6 +64,9 @@ const UserDetailPage = lazy(() =>
 const PracticesPage = lazy(() =>
   import('@/pages/PracticesPage').then((m) => ({ default: m.PracticesPage })),
 )
+const FeatureFlagsPage = lazy(() =>
+  import('@/pages/FeatureFlagsPage').then((m) => ({ default: m.FeatureFlagsPage })),
+)
 const SystemMonitorPage = lazy(() =>
   import('@/pages/SystemMonitorPage').then((m) => ({ default: m.SystemMonitorPage })),
 )
@@ -393,6 +396,14 @@ export function App() {
           />
 
           {/* 系統 */}
+          <Route
+            path="/feature-flags"
+            element={
+              <LazyPage>
+                <FeatureFlagsPage />
+              </LazyPage>
+            }
+          />
           <Route
             path="/system-monitor"
             element={

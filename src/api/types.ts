@@ -1202,3 +1202,24 @@ export interface InspirationImportResult {
   imported: number
   errors: Array<{ row: number; reason: string }>
 }
+
+export type FeatureFlagKey = string
+export type FeatureStage = 'off' | 'alpha' | 'beta' | 'ga'
+
+export interface FeatureFlagCreate {
+  key: string
+  name: string
+  description: string
+}
+
+export interface FeatureFlagUpdate {
+  name: string
+  description: string
+  stage: FeatureStage
+  organizationIds: number[]
+}
+
+export interface AdminFeatureFlag extends FeatureFlagUpdate {
+  key: FeatureFlagKey
+  updatedAt: string
+}
