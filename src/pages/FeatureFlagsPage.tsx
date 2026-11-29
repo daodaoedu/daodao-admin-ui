@@ -40,6 +40,20 @@ function FeatureEditor({
   })
   const [saved, setSaved] = useState(false)
   const [validation, setValidation] = useState('')
+  const [persistedFeature, setPersistedFeature] = useState(feature)
+  // Query structural sharing preserves the reference when the stored values are unchanged.
+  // Reconcile during render so no submit can use a draft from an older loaded version.
+  if (persistedFeature !== feature) {
+    setPersistedFeature(feature)
+    setDraft({
+      name: feature.name,
+      description: feature.description,
+      stage: feature.stage,
+      organizationIds: feature.organizationIds,
+    })
+    setSaved(false)
+    setValidation('')
+  }
   const errorRef = useRef<HTMLParagraphElement>(null)
   const id = `feature-${feature.key}`
   const locked = disabled || mutation.isPending

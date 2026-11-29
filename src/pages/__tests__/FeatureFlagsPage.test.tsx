@@ -278,3 +278,44 @@ it('requires successful confirmation after registration before claiming it was c
   expect(screen.queryByText('已登錄並重新取得設定，新功能為 Off。')).not.toBeInTheDocument()
   expect(screen.getByLabelText('穩定識別碼（必填）')).toHaveValue('newFlag')
 })
+
+it('reloads updated persisted fields before saving instead of overwriting another administrator', async () => {
+  setup()
+  const form = await ready()
+  fireEvent.change(form.getByLabelText('功能說明'), { target: { value: '舊草稿' } })
+  const latest = {
+    ...rows[0],
+    description: '其他管理員的新說明',
+    stage: 'alpha',
+    organizationIds: [2],
+    updatedAt: '2026-11-28T00:00:00Z',
+  }
+  api.listFeatureFlags.mockResolvedValue(response([latest, rows[1]]))
+  api.updateFeatureFlag.mockResolvedValue(response(latest))
+  fireEvent.click(screen.getByRole('button', { name: '重新載入設定' }))
+  await waitFor(() => expect(form.getByLabelText('功能說明')).toHaveValue('其他管理員的新說明'))
+  expect(form.getByRole('combobox', { name: '發布階段' })).toHaveTextContent('Alpha｜指定目前組織')
+  expect(form.getByRole('checkbox', { name: '組織 B（啟用中）' })).toBeChecked()
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  await waitFor(() =>
+    expect(api.updateFeatureFlag).toHaveBeenCalledWith('homeTimeline', {
+      name: rows[0].name,
+      description: latest.description,
+      stage: 'alpha',
+      organizationIds: [2],
+    }),
+  )
+})
+
+it('keeps a failed-save draft when reloading finds no persisted changes', async () => {
+  api.updateFeatureFlag.mockRejectedValue(new Error('offline'))
+  setup()
+  const form = await ready()
+  fireEvent.change(form.getByLabelText('功能說明'), { target: { value: '待重試的說明' } })
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  await form.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: '重新載入設定' }))
+  await waitFor(() => expect(api.listFeatureFlags).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(form.getByRole('button', { name: '儲存功能設定' })).toBeEnabled())
+  expect(form.getByLabelText('功能說明')).toHaveValue('待重試的說明')
+})
