@@ -18,3 +18,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    # 限制 json-file log 大小（10m x 3），讓 Docker 自行輪替
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
