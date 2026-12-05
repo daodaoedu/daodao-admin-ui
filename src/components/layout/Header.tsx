@@ -29,6 +29,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/anomaly-alerts': '異常警報',
   '/feedback': '意見回饋',
   '/faq': 'FAQ 管理',
+  '/feature-flags': '功能管理',
   '/system-monitor': '系統監控',
   '/email-management': '郵件管理',
   '/audit-log': '審計日誌',
