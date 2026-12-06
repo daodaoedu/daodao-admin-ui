@@ -5,12 +5,16 @@ import type { ApiResponse } from './types'
 
 export interface AuditLogItem {
   id: number
-  time: string
-  admin: string
+  adminId: number
+  adminName: string | null
   actionType: string
-  target: string
-  detail: string
-  ip: string
+  targetResource: string
+  targetId: string | null
+  oldValue: Record<string, unknown> | null
+  newValue: Record<string, unknown> | null
+  ipAddress: string | null
+  userAgent: string | null
+  createdAt: string
 }
 
 export interface AuditLogListResponse {
@@ -19,7 +23,7 @@ export interface AuditLogListResponse {
 }
 
 export interface AuditLogFilters {
-  admin?: string
+  adminId?: number
   actionType?: string
   dateFrom?: string
   dateTo?: string

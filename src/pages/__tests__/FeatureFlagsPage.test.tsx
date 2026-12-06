@@ -19,6 +19,9 @@ const rows = [
     stage: 'off',
     organizationIds: [],
     updatedAt: '2026-11-26T00:00:00Z',
+    revision: 1,
+    owner: null,
+    reviewDate: null,
   },
   {
     key: 'futureLetterEntry',
@@ -27,6 +30,9 @@ const rows = [
     stage: 'off',
     organizationIds: [],
     updatedAt: '2026-11-26T00:00:00Z',
+    revision: 1,
+    owner: null,
+    reviewDate: null,
   },
 ]
 const organizations = [
@@ -46,6 +52,7 @@ function setup() {
       <FeatureFlagsPage />
     </QueryClientProvider>,
   )
+  return client
 }
 async function ready() {
   await waitFor(() =>
@@ -109,6 +116,8 @@ it('registers and renders a third feature from the backend rather than a fixed k
   fireEvent.click(screen.getByRole('button', { name: '登錄功能' }))
   await screen.findByText('已登錄並重新取得設定，新功能為 Off。')
   expect(api.createFeatureFlag).toHaveBeenCalledWith({
+    owner: null,
+    reviewDate: null,
     key: third.key,
     name: third.name,
     description: third.description,
@@ -132,6 +141,9 @@ it('submits metadata, stage and the complete Alpha roster atomically only on sav
   fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
   await screen.findByText('已儲存並重新取得設定。')
   expect(api.updateFeatureFlag).toHaveBeenCalledWith('homeTimeline', {
+    expectedRevision: 1,
+    owner: null,
+    reviewDate: null,
     name: '新的名稱',
     description: '新的說明',
     stage: 'alpha',
@@ -181,6 +193,7 @@ it('saves Beta globally while retaining the Alpha roster', async () => {
   const form = await ready()
   await stage(form, 'Beta｜全域試用')
   fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  fireEvent.click(await screen.findByRole('button', { name: '確認全域開放並儲存' }))
   await screen.findByText('已儲存並重新取得設定。')
   expect(api.updateFeatureFlag).toHaveBeenCalledWith(
     'homeTimeline',
@@ -200,6 +213,7 @@ it('locks a pending submission and waits for persistence and confirmation before
   const form = await ready()
   await stage(form, 'GA｜全域正式開放')
   fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  fireEvent.click(await screen.findByRole('button', { name: '確認全域開放並儲存' }))
   await waitFor(() => expect(api.updateFeatureFlag).toHaveBeenCalledTimes(1))
   expect(form.getByRole('combobox')).toBeDisabled()
   expect(screen.queryByText('已儲存並重新取得設定。')).not.toBeInTheDocument()
@@ -289,6 +303,7 @@ it('reloads updated persisted fields before saving instead of overwriting anothe
     stage: 'alpha',
     organizationIds: [2],
     updatedAt: '2026-11-28T00:00:00Z',
+    revision: 2,
   }
   api.listFeatureFlags.mockResolvedValue(response([latest, rows[1]]))
   api.updateFeatureFlag.mockResolvedValue(response(latest))
@@ -299,6 +314,9 @@ it('reloads updated persisted fields before saving instead of overwriting anothe
   fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
   await waitFor(() =>
     expect(api.updateFeatureFlag).toHaveBeenCalledWith('homeTimeline', {
+      expectedRevision: 2,
+      owner: null,
+      reviewDate: null,
       name: rows[0].name,
       description: latest.description,
       stage: 'alpha',
@@ -318,4 +336,97 @@ it('keeps a failed-save draft when reloading finds no persisted changes', async 
   await waitFor(() => expect(api.listFeatureFlags).toHaveBeenCalledTimes(2))
   await waitFor(() => expect(form.getByRole('button', { name: '儲存功能設定' })).toBeEnabled())
   expect(form.getByLabelText('功能說明')).toHaveValue('待重試的說明')
+})
+
+it('requires global opening confirmation and cancellation preserves the editable draft', async () => {
+  setup()
+  const form = await ready()
+  await stage(form, 'Beta｜全域試用')
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  const dialog = await screen.findByRole('dialog', { name: '確認全域開放' })
+  expect(api.updateFeatureFlag).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(form.getByRole('combobox')).toHaveTextContent('Beta｜全域試用')
+  expect(api.updateFeatureFlag).not.toHaveBeenCalled()
+})
+
+it('preserves stale drafts on 409 and explicitly reloads the latest revision', async () => {
+  api.updateFeatureFlag.mockRejectedValue({ response: { status: 409 } })
+  setup()
+  const form = await ready()
+  fireEvent.change(form.getByLabelText('功能說明'), { target: { value: '衝突草稿' } })
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  await form.findByText(/其他管理員已更新/)
+  expect(form.getByLabelText('功能說明')).toHaveValue('衝突草稿')
+  api.listFeatureFlags.mockResolvedValue(
+    response([{ ...rows[0], revision: 2, description: '最新內容' }, rows[1]]),
+  )
+  fireEvent.click(form.getByRole('button', { name: '放棄草稿並載入最新設定' }))
+  await waitFor(() => expect(form.getByLabelText('功能說明')).toHaveValue('最新內容'))
+  expect(form.getByText(/版本：2/)).toBeInTheDocument()
+})
+
+it('closes global confirmation on background changes and preserves the reviewed draft revision', async () => {
+  const client = setup()
+  const form = await ready()
+  await stage(form, 'Beta｜全域試用')
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  await screen.findByRole('dialog', { name: '確認全域開放' })
+  client.setQueryData(
+    ['admin', 'feature-flags'],
+    [{ ...rows[0], revision: 2, stage: 'alpha', organizationIds: [2] }, rows[1]],
+  )
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(form.getByRole('combobox')).toHaveTextContent('Beta｜全域試用')
+  expect(form.getByRole('alert')).toHaveTextContent('草稿與原版本已保留')
+  expect(api.updateFeatureFlag).not.toHaveBeenCalled()
+  api.updateFeatureFlag.mockRejectedValue({ response: { status: 409 } })
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  fireEvent.click(await screen.findByRole('button', { name: '確認全域開放並儲存' }))
+  await form.findByText(/其他管理員已更新/)
+  expect(api.updateFeatureFlag).toHaveBeenCalledWith(
+    'homeTimeline',
+    expect.objectContaining({ expectedRevision: 1, stage: 'beta' }),
+  )
+  expect(form.getByRole('combobox')).toHaveTextContent('Beta｜全域試用')
+})
+
+it('reports confirmed success after the persisted revision actually increments', async () => {
+  const latest = { ...rows[0], revision: 2, description: '已確認的修改' }
+  api.updateFeatureFlag.mockImplementation(async () => {
+    api.listFeatureFlags.mockResolvedValue(response([latest, rows[1]]))
+    return response(latest)
+  })
+  setup()
+  const form = await ready()
+  fireEvent.change(form.getByLabelText('功能說明'), { target: { value: latest.description } })
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  await form.findByText('已儲存並重新取得設定。')
+  expect(form.getByText(/版本：2/)).toBeInTheDocument()
+  expect(form.getByLabelText('功能說明')).toHaveValue(latest.description)
+})
+
+it('uses the successful response revision and normalized owner and roster on a second save', async () => {
+  const latest = { ...rows[0], revision: 2, stage: 'alpha', organizationIds: [1, 2], owner: '團隊' }
+  api.updateFeatureFlag.mockImplementation(async () => {
+    api.listFeatureFlags.mockResolvedValue(response([latest, rows[1]]))
+    return response(latest)
+  })
+  setup()
+  const form = await ready()
+  await stage(form, 'Alpha｜指定目前組織')
+  fireEvent.change(form.getByLabelText('負責人（選填）'), { target: { value: '  團隊  ' } })
+  fireEvent.click(form.getByRole('checkbox', { name: '組織 B（啟用中）' }))
+  fireEvent.click(form.getByRole('checkbox', { name: '組織 A（啟用中）' }))
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  await form.findByText('已儲存並重新取得設定。')
+  expect(form.getByLabelText('負責人（選填）')).toHaveValue('團隊')
+  fireEvent.click(form.getByRole('button', { name: '儲存功能設定' }))
+  await waitFor(() =>
+    expect(api.updateFeatureFlag).toHaveBeenLastCalledWith(
+      'homeTimeline',
+      expect.objectContaining({ expectedRevision: 2, owner: '團隊', organizationIds: [1, 2] }),
+    ),
+  )
 })

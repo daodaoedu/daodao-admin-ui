@@ -1,8 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useRef, useState } from 'react'
 import type { AdminFeatureFlag, FeatureFlagUpdate, FeatureStage, Organization } from '@/api/types'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog } from '@/components/ui/dialog'
 import { Input, Textarea } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import {
@@ -25,36 +28,69 @@ function FeatureEditor({
   organizations,
   organizationsUnavailable,
   disabled,
+  reloadVersion,
 }: {
   feature: AdminFeatureFlag
   organizations: Organization[]
   organizationsUnavailable: boolean
   disabled: boolean
+  reloadVersion: number
 }) {
   const mutation = useUpdateFeatureFlag()
+  const client = useQueryClient()
+  const [confirmGlobal, setConfirmGlobal] = useState(false)
+  const conflict =
+    mutation.isError &&
+    (mutation.error as { response?: { status?: number } })?.response?.status === 409
+  const validationFailure =
+    mutation.isError &&
+    [400, 422].includes(
+      (mutation.error as { response?: { status?: number } })?.response?.status ?? 0,
+    )
   const [draft, setDraft] = useState<FeatureFlagUpdate>({
+    expectedRevision: feature.revision,
+    owner: feature.owner,
+    reviewDate: feature.reviewDate,
     name: feature.name,
     description: feature.description,
     stage: feature.stage,
     organizationIds: feature.organizationIds,
   })
-  const [saved, setSaved] = useState(false)
   const [validation, setValidation] = useState('')
   const [persistedFeature, setPersistedFeature] = useState(feature)
-  // Query structural sharing preserves the reference when the stored values are unchanged.
-  // Reconcile during render so no submit can use a draft from an older loaded version.
-  if (persistedFeature !== feature) {
+  const [loadedVersion, setLoadedVersion] = useState(reloadVersion)
+  // Preserve the revision a draft was based on when background refetch discovers another write.
+  // Only the explicit reload path or our own successful save can replace that draft.
+  if (persistedFeature !== feature || loadedVersion !== reloadVersion) {
+    const explicitReload = loadedVersion !== reloadVersion
+    const changedRevision = draft.expectedRevision !== feature.revision
+    const dirty =
+      draft.name !== persistedFeature.name ||
+      draft.description !== persistedFeature.description ||
+      draft.stage !== persistedFeature.stage ||
+      draft.owner !== persistedFeature.owner ||
+      draft.reviewDate !== persistedFeature.reviewDate ||
+      JSON.stringify(draft.organizationIds) !== JSON.stringify(persistedFeature.organizationIds)
     setPersistedFeature(feature)
-    setDraft({
-      name: feature.name,
-      description: feature.description,
-      stage: feature.stage,
-      organizationIds: feature.organizationIds,
-    })
-    setSaved(false)
-    setValidation('')
+    setLoadedVersion(reloadVersion)
+    if (!conflict && (!dirty || (explicitReload && changedRevision))) {
+      setDraft({
+        expectedRevision: feature.revision,
+        owner: feature.owner,
+        reviewDate: feature.reviewDate,
+        name: feature.name,
+        description: feature.description,
+        stage: feature.stage,
+        organizationIds: feature.organizationIds,
+      })
+      setValidation('')
+    } else if (changedRevision) {
+      setValidation('設定已有新版本，草稿與原版本已保留。請載入最新設定後重新確認。')
+    }
+    setConfirmGlobal(false)
   }
   const errorRef = useRef<HTMLParagraphElement>(null)
+  const saveButtonRef = useRef<HTMLButtonElement>(null)
   const id = `feature-${feature.key}`
   const locked = disabled || mutation.isPending
   const selectedInactive = draft.organizationIds.filter(
@@ -66,9 +102,31 @@ function FeatureEditor({
   )
   function change(patch: Partial<FeatureFlagUpdate>) {
     setDraft((previous) => ({ ...previous, ...patch }))
-    setSaved(false)
     setValidation('')
     mutation.reset()
+  }
+  function save() {
+    mutation.mutate(
+      {
+        key: feature.key,
+        body: { ...draft, name: draft.name.trim(), description: draft.description.trim() },
+      },
+      {
+        onSuccess: (updated) => {
+          // Use the actual server response to advance the draft's base revision and normalization.
+          setDraft({
+            expectedRevision: updated.revision,
+            name: updated.name,
+            description: updated.description,
+            stage: updated.stage,
+            organizationIds: updated.organizationIds,
+            owner: updated.owner,
+            reviewDate: updated.reviewDate,
+          })
+          setValidation('')
+        },
+      },
+    )
   }
   return (
     <form
@@ -76,7 +134,6 @@ function FeatureEditor({
       className="min-w-0 rounded-xl border border-border bg-card p-5 space-y-4"
       onSubmit={(event) => {
         event.preventDefault()
-        setSaved(false)
         if (
           draft.stage === 'alpha' &&
           (organizationsUnavailable ||
@@ -89,13 +146,14 @@ function FeatureEditor({
           requestAnimationFrame(() => errorRef.current?.focus())
           return
         }
-        mutation.mutate(
-          {
-            key: feature.key,
-            body: { ...draft, name: draft.name.trim(), description: draft.description.trim() },
-          },
-          { onSuccess: () => setSaved(true) },
-        )
+        if (
+          (feature.stage === 'off' || feature.stage === 'alpha') &&
+          (draft.stage === 'beta' || draft.stage === 'ga')
+        ) {
+          setConfirmGlobal(true)
+          return
+        }
+        save()
       }}
     >
       <div className="space-y-1">
@@ -106,10 +164,49 @@ function FeatureEditor({
           識別碼：{feature.key}（登錄後不可變更）
         </p>
         <p className="text-sm text-muted-foreground">
-          目前儲存階段：{STAGES.find((stage) => stage.value === feature.stage)?.label}
+          版本：{feature.revision}｜目前儲存階段：
+          {STAGES.find((stage) => stage.value === feature.stage)?.label}
         </p>
       </div>
-      <fieldset disabled={locked} className="min-w-0 space-y-4">
+      <Dialog open={confirmGlobal} onOpenChange={setConfirmGlobal}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" />
+          <DialogPrimitive.Content
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              saveButtonRef.current?.focus()
+            }}
+            className="fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-card p-5 shadow-sm w-[90vw] max-w-lg max-h-[90dvh] overflow-y-auto space-y-4"
+          >
+            <DialogPrimitive.Title className="text-lg font-semibold">
+              確認全域開放
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Description className="text-sm text-muted-foreground">
+              {feature.name}（{feature.key}）將由 {feature.stage === 'off' ? 'Off' : 'Alpha'} 變為{' '}
+              {draft.stage === 'beta' ? 'Beta' : 'GA'}，對所有符合產品資格的使用者開放，不再受 Alpha
+              組織名單限制。沒有目前組織情境的入口也會顯示。
+            </DialogPrimitive.Description>
+            <div className="flex flex-wrap justify-end gap-3">
+              <DialogPrimitive.Close asChild>
+                <Button type="button" variant="secondary" className="min-h-12">
+                  取消
+                </Button>
+              </DialogPrimitive.Close>
+              <Button
+                type="button"
+                className="min-h-12"
+                onClick={() => {
+                  setConfirmGlobal(false)
+                  save()
+                }}
+              >
+                確認全域開放並儲存
+              </Button>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </Dialog>
+      <fieldset disabled={locked || conflict} className="min-w-0 space-y-4">
         <legend className="sr-only">功能設定</legend>
         <div className="space-y-1">
           <label htmlFor={`${id}-name`} className="block text-sm font-medium">
@@ -138,6 +235,35 @@ function FeatureEditor({
             onChange={(event) => change({ description: event.target.value })}
           />
         </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor={`${id}-owner`} className="block text-sm font-medium">
+              負責人（選填）
+            </label>
+            <Input
+              id={`${id}-owner`}
+              className={CONTROL}
+              maxLength={100}
+              value={draft.owner ?? ''}
+              onChange={(event) => change({ owner: event.target.value || null })}
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor={`${id}-review-date`} className="block text-sm font-medium">
+              檢視日期（選填）
+            </label>
+            <Input
+              id={`${id}-review-date`}
+              type="date"
+              className={`${CONTROL} [color-scheme:light] dark:[color-scheme:dark]`}
+              value={draft.reviewDate ?? ''}
+              onChange={(event) => change({ reviewDate: event.target.value || null })}
+            />
+          </div>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          負責人與日期僅供管理追蹤；到期不會自動關閉功能。
+        </p>
         <div className="space-y-1">
           <label htmlFor={`${id}-stage`} className="block text-sm font-medium">
             發布階段
@@ -219,7 +345,7 @@ function FeatureEditor({
           </div>
         </fieldset>
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" className="min-h-12" disabled={locked}>
+          <Button ref={saveButtonRef} type="submit" className="min-h-12" disabled={locked}>
             {mutation.isPending ? '儲存並確認中…' : '儲存功能設定'}
           </Button>
           <Button
@@ -229,6 +355,9 @@ function FeatureEditor({
             disabled={locked}
             onClick={() =>
               change({
+                expectedRevision: feature.revision,
+                owner: feature.owner,
+                reviewDate: feature.reviewDate,
                 name: feature.name,
                 description: feature.description,
                 stage: feature.stage,
@@ -251,12 +380,60 @@ function FeatureEditor({
         </p>
       )}
       {mutation.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          儲存或重新確認失敗。草稿已保留，請重新載入設定確認目前狀態後再重試。
-        </p>
+        <div className="space-y-3">
+          <p role="alert" className="text-sm text-destructive">
+            {conflict
+              ? '其他管理員已更新此功能，未覆寫任何設定。草稿已保留；請先載入最新設定再編輯。'
+              : '儲存或重新確認失敗。草稿已保留，請重新載入設定確認目前狀態後再重試。'}
+          </p>
+          {validationFailure && (
+            <p className="text-sm text-destructive">
+              欄位驗證未通過：請確認名稱、Alpha
+              組織、負責人長度與檢視日期；若後端已更新，請重新載入設定。
+            </p>
+          )}
+          {conflict && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-12"
+              disabled={disabled}
+              onClick={async () => {
+                await client
+                  .invalidateQueries(
+                    { queryKey: ['admin', 'feature-flags'] },
+                    { throwOnError: true },
+                  )
+                  .then(() => {
+                    const latest = client
+                      .getQueryData<AdminFeatureFlag[]>(['admin', 'feature-flags'])
+                      ?.find((item) => item.key === feature.key)
+                    if (latest)
+                      setDraft({
+                        name: latest.name,
+                        description: latest.description,
+                        stage: latest.stage,
+                        organizationIds: latest.organizationIds,
+                        owner: latest.owner,
+                        reviewDate: latest.reviewDate,
+                        expectedRevision: latest.revision,
+                      })
+                    setValidation('')
+                    mutation.reset()
+                  })
+                  .catch(() => {})
+              }}
+            >
+              放棄草稿並載入最新設定
+            </Button>
+          )}
+        </div>
       )}
       <p role="status" className="text-sm text-muted-foreground">
-        {saved && !mutation.isPending && !mutation.isError && '已儲存並重新取得設定。'}
+        {mutation.isSuccess &&
+          !disabled &&
+          feature.revision === mutation.data?.revision &&
+          '已儲存並重新取得設定。'}
       </p>
     </form>
   )
@@ -264,6 +441,8 @@ function FeatureEditor({
 
 function RegisterFeature({ disabled }: { disabled: boolean }) {
   const mutation = useCreateFeatureFlag()
+  const [owner, setOwner] = useState('')
+  const [reviewDate, setReviewDate] = useState('')
   const [key, setKey] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -277,9 +456,17 @@ function RegisterFeature({ disabled }: { disabled: boolean }) {
         event.preventDefault()
         setSaved(false)
         mutation.mutate(
-          { key, name: name.trim(), description: description.trim() },
+          {
+            key,
+            name: name.trim(),
+            description: description.trim(),
+            owner: owner.trim() || null,
+            reviewDate: reviewDate || null,
+          },
           {
             onSuccess: () => {
+              setOwner('')
+              setReviewDate('')
               setKey('')
               setName('')
               setDescription('')
@@ -350,6 +537,33 @@ function RegisterFeature({ disabled }: { disabled: boolean }) {
             onChange={(event) => setDescription(event.target.value)}
           />
         </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor="new-feature-owner" className="block text-sm font-medium">
+              新功能負責人（選填）
+            </label>
+            <Input
+              id="new-feature-owner"
+              className={CONTROL}
+              maxLength={100}
+              value={owner}
+              onChange={(event) => setOwner(event.target.value)}
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="new-feature-review-date" className="block text-sm font-medium">
+              新功能檢視日期（選填）
+            </label>
+            <Input
+              id="new-feature-review-date"
+              type="date"
+              className={`${CONTROL} [color-scheme:light] dark:[color-scheme:dark]`}
+              value={reviewDate}
+              onChange={(event) => setReviewDate(event.target.value)}
+            />
+          </div>
+        </div>
+        <p className="text-sm text-muted-foreground">檢視日期僅供提醒，不會自動變更發布階段。</p>
         <Button type="submit" className="min-h-12" disabled={locked}>
           {mutation.isPending ? '登錄並確認中…' : '登錄功能'}
         </Button>
@@ -371,6 +585,7 @@ function RegisterFeature({ disabled }: { disabled: boolean }) {
 
 export function FeatureFlagsPage() {
   const query = useFeatureFlags()
+  const [reloadVersion, setReloadVersion] = useState(0)
   const organizations = useOrganizations()
   const unavailable = query.isPending || query.isError || query.isFetching
   return (
@@ -379,15 +594,27 @@ export function FeatureFlagsPage() {
         title="功能管理"
         description="登錄功能、編輯說明，並管理 Off／Alpha／Beta／GA 發布階段。"
       />
-      <div className="rounded-lg border border-border bg-muted p-4 text-sm text-muted-foreground space-y-2">
-        <p>
-          僅修改目前管理後台所連接的後端環境，不會同步其他環境。儲存時一次更新該功能的名稱、說明、發布階段及整份
-          Alpha 組織名單。
+      <div className="rounded-lg border-2 border-primary/40 bg-muted p-4 text-sm text-foreground space-y-3">
+        <p className="font-semibold break-all">
+          目前後台：{window.location.origin}（設定僅套用此後台連接的後端）
         </p>
-        <p>
-          Off：全部關閉。Alpha：僅指定的目前組織。Beta：全域試用。GA：全域正式開放。首頁學習足跡時間軸與未來信件入口沒有目前組織情境，因此
-          Alpha 不開放；Beta／GA 才全域顯示。既有信件寄送與開信閱讀不受入口設定影響。
-        </p>
+        <ul className="list-disc pl-5 space-y-2">
+          <li>
+            <strong>Off：關閉已接入的入口。</strong>既有信件排程寄送、開信閱讀與其他業務不會停止。
+          </li>
+          <li>
+            <strong>Alpha：僅指定的有效目前組織。</strong>
+            首頁時間軸與未來信件入口沒有目前組織情境，Alpha 不顯示。
+          </li>
+          <li>
+            <strong>Beta：全域試用；GA：全域正式開放。</strong>兩者均對所有使用者開放，不受 Alpha
+            名單限制，仍須符合產品原有資格。
+          </li>
+          <li>
+            正常連線且頁面在前景時，約每 30
+            秒重新查詢設定；切回頁面或恢復連線也會更新。背景或離線時不保證即時套用。
+          </li>
+        </ul>
       </div>
       <div className="flex flex-wrap gap-3">
         <Button
@@ -395,7 +622,11 @@ export function FeatureFlagsPage() {
           variant="secondary"
           className="min-h-12"
           disabled={query.isFetching}
-          onClick={() => void query.refetch()}
+          onClick={() =>
+            void query.refetch().then((result) => {
+              if (result.isSuccess) setReloadVersion((version) => version + 1)
+            })
+          }
         >
           {query.isFetching ? '設定載入中…' : '重新載入設定'}
         </Button>
@@ -433,6 +664,7 @@ export function FeatureFlagsPage() {
               organizations.isPending || organizations.isError || organizations.isFetching
             }
             disabled={unavailable}
+            reloadVersion={reloadVersion}
           />
         ))}
       </div>
