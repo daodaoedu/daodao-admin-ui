@@ -1,4 +1,4 @@
-import { ChevronRight, Home, LayoutDashboard, LogOut, Search } from 'lucide-react'
+import { ChevronRight, Home, LayoutDashboard, LogOut, PanelLeftOpen, Search } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
@@ -29,6 +29,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/anomaly-alerts': '異常警報',
   '/feedback': '意見回饋',
   '/faq': 'FAQ 管理',
+  '/feature-flags': '功能管理',
   '/system-monitor': '系統監控',
   '/email-management': '郵件管理',
   '/audit-log': '審計日誌',
@@ -51,7 +52,13 @@ const ROUTE_TITLES: Record<string, string> = {
   '/persona-questions': '人物誌題目管理',
 }
 
-export function Header() {
+export function Header({
+  sidebarHidden,
+  onShowSidebar,
+}: {
+  sidebarHidden: boolean
+  onShowSidebar: () => void
+}) {
   const { adminInfo, logout } = useAuth()
   const location = useLocation()
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -69,19 +76,34 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-40 hidden border-b border-[var(--admin-panel-border)] bg-background/90 px-6 py-4 backdrop-blur md:flex md:h-16 md:items-center md:gap-4">
+      {sidebarHidden && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={onShowSidebar}
+          className="hidden lg:inline-flex"
+          title="顯示側邊欄"
+          aria-label="顯示側邊欄"
+        >
+          <PanelLeftOpen className="h-5 w-5" />
+        </Button>
+      )}
       <div className="flex flex-1 items-center">
-        <div className="relative w-full max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            placeholder="搜尋..."
-            className="rounded-md border border-input bg-card px-3 py-1.5 text-sm text-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 h-9 w-full pl-9 pr-12"
-          />
+        {location.pathname !== '/surveys' && (
+          <div className="relative w-full max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="搜尋..."
+              className="rounded-md border border-input bg-card px-3 py-1.5 text-sm text-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 h-9 w-full pl-9 pr-12"
+            />
 
-          <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 select-none rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block">
-            ⌘K
-          </kbd>
-        </div>
+            <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 select-none rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block">
+              ⌘K
+            </kbd>
+          </div>
+        )}
       </div>
 
       <div className="hidden min-h-[2.75rem] flex-1 items-center gap-2 text-sm text-muted-foreground md:flex">

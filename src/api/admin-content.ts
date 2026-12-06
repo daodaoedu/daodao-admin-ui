@@ -5,12 +5,16 @@ import type { ApiResponse } from './types'
 
 export interface ContentPerformanceItem {
   id: number
+  externalId: string | null
   title: string
   creatorName: string | null
   creatorEmail: string | null
   copyCount: number
   copiedFromTitle: string | null
+  /** 累計瀏覽次數（同一使用者 24h 內只計一次，非不重複人數） */
   views: number
+  /** 不重複瀏覽者人數（interaction_events 去重後的 user 數） */
+  uniqueViews: number
   depth: number
   avgTime: number
   interactionRate: number
@@ -46,7 +50,17 @@ export interface PersonaSummary {
   totalQuestions: number
   usersAnswered: number
   totalAnswers: number
-  questions: Array<{ id: number; prompt: string; answerCount: number }>
+  /** 期間內題目觀看次數（同一用戶對同一題 24h 去重） */
+  totalViews: number
+  /** 期間內看過任一題目的不重複用戶數 */
+  uniqueViewers: number
+  questions: Array<{
+    id: number
+    prompt: string
+    answerCount: number
+    viewCount: number
+    viewerCount: number
+  }>
 }
 
 export interface ContentPerformanceData {
@@ -148,6 +162,7 @@ export interface CheckinRecord {
   userName: string | null
   userEmail: string | null
   practiceId: number
+  practiceExternalId: string | null
   practiceTitle: string
   mood: string | null
   content: string | null

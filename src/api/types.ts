@@ -10,6 +10,61 @@ export interface ApiResponse<T> {
   requestId: string
 }
 
+// ── Lighthouse Organization ────────────────────────────────────────────────
+export interface Organization {
+  id: number
+  name: string
+  bio: string | null
+  externalLink: string | null
+  status: 'active' | 'suspended'
+  approvedBy: number | null
+  approvedAt: string | null
+  createdAt: string
+}
+
+export interface OrganizationMember {
+  id: number
+  userId: number
+  nickname: string | null
+  /** 只有 admin 端點會回傳；組織自己的成員清單不含 email */
+  email: string | null
+  role: 'owner'
+  createdAt: string
+}
+
+export interface OrganizationCreate {
+  name: string
+  bio?: string | null
+  externalLink?: string | null
+  ownerEmail: string
+}
+
+export interface OrganizationInvitationRequest {
+  id: number
+  userId: number
+  email: string | null
+  nickname: string | null
+  createdAt: string
+}
+
+export interface OrganizationInvitation {
+  id: number
+  organizationId: number
+  email: string
+  status: 'pending' | 'accepted' | 'expired' | 'revoked'
+  expiresAt: string
+  createdAt: string
+  deliveryStatus: 'pending' | 'sent' | 'failed'
+  requests: OrganizationInvitationRequest[]
+}
+
+export interface OrganizationUpdate {
+  name?: string
+  bio?: string | null
+  externalLink?: string | null
+  status?: Organization['status']
+}
+
 export interface OffsetPagination {
   total_count: number
   limit: number
@@ -391,14 +446,9 @@ export interface AdminUserListItem {
   createdAt: string
   lastLoginAt: string | null
   personaType: 'L' | 'C' | 'A' | 'D' | 'O' | null
-  badgeGranted: boolean | null
-  userSource: string | null
   tags: Array<{ id: number; name: string; color: string }>
   entityTags: Array<{ id: number; name: string }>
   lastActiveAt: string | null
-  registrationFlow: 'landing_page' | 'quiz' | 'action_maker' | null
-  creationMethod: 'self_created' | 'copied' | 'action_generator' | null
-  daysToComplete: number | null
 }
 
 // ── Admin User Detail ─────────────────────────────────────────────────
@@ -416,8 +466,6 @@ export interface AdminUserDetail {
   createdAt: string
   lastLoginAt: string | null
   personaType: 'L' | 'C' | 'A' | 'D' | 'O' | null
-  badgeGranted: boolean | null
-  userSource: string | null
   referralSource: string | null
   tags: Array<{ id: number; name: string; color: string }>
   entityTags: Array<{ id: number; name: string }>
@@ -597,6 +645,8 @@ export interface EmailHistoryResponse {
     totalSent: number
     successCount: number
     failedCount: number
+    /** 略過：後台停用模板、沒有真的寄出（daodao#294） */
+    skippedCount: number
     successRate: number
   }
   pagination: OffsetPagination
@@ -728,6 +778,10 @@ export interface AdminSurveyListItem {
   external_id: string
   title: string
   status: SurveyStatus
+  is_public: boolean
+  managed_version?: number | null
+  structure_locked?: boolean
+  max_responses?: number | null
   is_anonymous: boolean
   tags: string[]
   view_count: number
@@ -742,6 +796,8 @@ export interface AdminSurveyListItem {
 
 export interface AdminSurveyDetail extends AdminSurveyListItem {
   description: string | null
+  logo_url: string | null
+  thank_you_message: string | null
   max_responses: number | null
   cover_url: string | null
   updated_at: string
@@ -749,6 +805,11 @@ export interface AdminSurveyDetail extends AdminSurveyListItem {
     id: number
     question_text: string
     question_type: string
+    input_type?: 'text' | 'email' | 'url' | 'textarea'
+    scale_min?: number | null
+    scale_max?: number | null
+    scale_min_label?: string | null
+    scale_max_label?: string | null
     is_required: boolean
     position: number
     options: Array<{ id: number; option_text: string; position: number }>
@@ -758,11 +819,17 @@ export interface AdminSurveyDetail extends AdminSurveyListItem {
 export interface AdminSurveyResponse {
   id: number
   user_id: number | null
+  respondent_name?: string | null
   completed_at: string
   answer_count: number
 }
 
 export interface AdminSurveyQuestionForm {
+  input_type?: 'text' | 'email' | 'url' | 'textarea'
+  scale_min?: number
+  scale_max?: number
+  scale_min_label?: string
+  scale_max_label?: string
   question_text: string
   question_type: string
   is_required: boolean
@@ -773,6 +840,11 @@ export interface AdminSurveyQuestionForm {
 export interface AdminSurveyCreatePayload {
   title: string
   description?: string
+  managed_version?: 1
+  is_public?: boolean
+  logo_url?: string | null
+  cover_url?: string | null
+  thank_you_message?: string
   is_anonymous?: boolean
   tags?: string[]
   max_responses?: number | null
@@ -797,6 +869,7 @@ export interface AdminSurveyAnswerItem {
 export interface AdminSurveyResponseDetail {
   id: number
   user_id: number | null
+  respondent_name?: string | null
   completed_at: string
   answers: AdminSurveyAnswerItem[]
 }
@@ -808,6 +881,13 @@ export interface AdminSurveyQuestionStats {
   true?: number
   false?: number
   option_counts?: Array<{ option_id: number; option_text: string; count: number }>
+  distribution?: Array<{ value: number; count: number }>
+  rank_counts?: Array<{
+    option_id: number
+    option_text: string
+    counts: number[]
+    average_rank: number | null
+  }>
   sample_answers?: Array<string | null>
 }
 
@@ -864,66 +944,14 @@ export interface EmailTemplateUpdate {
   isActive?: boolean
 }
 
-// ── Onboarding Analytics ────────────────────────────────────────────────────
+// ── Quiz / Persona / Engagement Analytics ───────────────────────────────────
 export type LearningStyleType = 'L' | 'C' | 'A' | 'D' | 'O'
-export type RegistrationFlow = 'landing_page' | 'quiz' | 'action_maker'
-export type CreationMethod = 'self_created' | 'copied' | 'action_generator'
-export type OnboardingEmailType = 'L0' | 'A' | 'B' | 'C' | 'D' | 'E'
-
-export interface OnboardingStats {
-  totalUsers: number
-  badgeGrantedCount: number
-  badgeGrantedRate: number
-  avgDaysToComplete: number
-  byRegistrationFlow: Record<RegistrationFlow, { total: number; badgeGranted: number }>
-  byCreationMethod: Record<CreationMethod, number>
-  completionByDay: Array<{ days: number; count: number }>
-}
-
-export interface UserOnboardingDetail {
-  userId: string
-  registrationFlow: RegistrationFlow | null
-  userSource: 'S1' | 'S2' | 'S3'
-  creationMethod: CreationMethod | null
-  referralSource: string | null
-  taskStates: Record<string, 'done' | 'pending'>
-  taskCompletedAt: Record<string, string>
-  badgeGranted: boolean
-  badgeGrantedAt: string | null
-  daysToComplete: number | null
-  completedAt: string | null
-  learningStyle: {
-    resultType: LearningStyleType | null
-    completedAt: string | null
-    attemptCount: number
-  } | null
-  persona: {
-    answerCount: number
-    isUnlocked: boolean
-    lastAnsweredAt: string | null
-  } | null
-  emailSequence: Array<{
-    emailType: OnboardingEmailType
-    status: 'sent' | 'failed' | 'not_sent'
-    sentAt: string | null
-    openedAt: string | null
-    openCount: number
-  }>
-  engagement: {
-    practiceCount: number
-    activePracticeCount: number
-    maxCheckinStreak: number
-    lastActiveAt: string | null
-  }
-}
 
 export interface QuizStats {
   totalUsers: number
   quizCompletedCount: number
   quizCompletedRate: number
   byRole: Record<LearningStyleType, { count: number; rate: number }>
-  byRoleAndBadge: Record<LearningStyleType, { badgeGranted: number; total: number }>
-  byRoleAndRegistrationFlow: Record<LearningStyleType, Record<RegistrationFlow, number>>
 }
 
 export interface PersonaStats {
@@ -935,17 +963,6 @@ export interface PersonaStats {
   avgAnswerCount: number
   answerCountDistribution: Array<{ answerCount: number; userCount: number }>
   topQuestions: Array<{ questionId: number; prompt: string; answerCount: number }>
-}
-
-export interface EmailOnboardingStats {
-  byEmailType: Record<
-    OnboardingEmailType,
-    { sentCount: number; openedCount: number; openRate: number; failedCount: number }
-  >
-  byUserSource: Record<
-    'S1' | 'S2' | 'S3',
-    { sentCount: number; openedCount: number; openRate: number }
-  >
 }
 
 export interface EngagementStats {
@@ -1056,4 +1073,161 @@ export interface AdminPersonaQuestionUpdate {
 export interface AdminPersonaTranslationUpsert {
   prompt: string
   options?: string[] | null
+}
+
+// ── Group Challenge（共同挑戰管理，daodao-server /api/v1/admin/challenges）──────
+export type ChallengeRunStatus = 'upcoming' | 'ongoing' | 'ended'
+export type ChallengeEditStatus = 'draft' | 'published' | 'archived'
+
+export interface ChallengeProgram {
+  id: number
+  organizationId: number
+  organizationName: string
+  name: string
+  description: string | null
+  cohortCount: number
+  publishedCohortCount: number
+  createdAt: string
+  updatedAt: string | null
+}
+
+/** 共同挑戰只屬於島島阿學，所屬組織由 server 決定，不由前端指定 */
+export interface ChallengeProgramCreate {
+  name: string
+  description?: string | null
+}
+
+export interface ChallengeProgramUpdate {
+  name?: string
+  description?: string | null
+}
+
+export interface ChallengeCohort {
+  id: number
+  programId: number
+  slug: string
+  displayName: string
+  startDate: string
+  endDate: string
+  joinDeadline: string | null
+  capacity: number | null
+  status: ChallengeEditStatus
+  runStatus: ChallengeRunStatus
+  participantCount: number
+  template: { id: number; title: string; durationDays: number | null } | null
+  decks: Array<{ id: number; name: string }>
+  createdAt: string
+  updatedAt: string | null
+}
+
+export interface ChallengeCohortCreate {
+  displayName: string
+  startDate: string
+  endDate?: string
+  joinDeadline?: string | null
+  capacity?: number | null
+  templateId?: number | null
+}
+
+export type ChallengeCohortUpdate = Partial<ChallengeCohortCreate>
+
+export interface ChallengeParticipant {
+  enrollmentId: number
+  userId: number
+  nickname: string | null
+  joinedAt: string | null
+  practiceId: string | null
+  checkinCount: number
+}
+
+export type PracticeTimePeriod = 'morning' | 'afternoon' | 'evening' | 'night' | 'commute'
+
+export interface ChallengeTemplate {
+  id: number
+  externalId: string
+  organizationId: number
+  title: string
+  practiceAction: string | null
+  durationDays: number | null
+  frequencyMinDays: number | null
+  frequencyMaxDays: number | null
+  sessionDurationMinutes: number | null
+  practiceTimePeriods: PracticeTimePeriod[]
+  boundCohortIds: number[]
+  bindings: Array<{ cohortId: number; startDate: string | null }>
+  resources: Array<{ id: string; name: string; url: string | null; dayNumber: number | null }>
+  generatedDraftCount: number
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface ChallengeTemplateCreate {
+  title: string
+  practiceAction?: string | null
+  durationDays?: 7 | 14 | 21 | 30 | null
+  frequencyMinDays?: number | null
+  frequencyMaxDays?: number | null
+  sessionDurationMinutes?: 15 | 30 | 45 | 60 | null
+  practiceTimePeriods?: PracticeTimePeriod[]
+}
+
+export type ChallengeTemplateUpdate = Partial<ChallengeTemplateCreate>
+
+// ── Inspiration Decks（靈感卡卡組，daodao-server /api/v1/admin/inspiration-decks）──
+export interface InspirationDeckSummary {
+  id: number
+  name: string
+  cardCount: number
+  assignments: Array<{ cohortId: number; cohortName: string }>
+  createdAt: string
+  updatedAt: string | null
+}
+
+export interface InspirationDeckCard {
+  id: number
+  content: string
+  sortOrder: number
+}
+
+export interface InspirationDeckDetail extends InspirationDeckSummary {
+  cards: InspirationDeckCard[]
+}
+
+export interface InspirationDeckCreate {
+  name: string
+  cards?: string[]
+}
+
+export interface InspirationImportResult {
+  imported: number
+  errors: Array<{ row: number; reason: string }>
+}
+
+export type FeatureFlagKey = string
+export type FeatureStage = 'off' | 'alpha' | 'beta' | 'ga'
+
+export interface FeatureFlagCreate {
+  owner?: string | null
+  reviewDate?: string | null
+  key: string
+  name: string
+  description: string
+}
+
+export interface FeatureFlagUpdate {
+  expectedRevision: number
+  owner?: string | null
+  reviewDate?: string | null
+  name: string
+  description: string
+  stage: FeatureStage
+  organizationIds: number[]
+}
+
+export interface AdminFeatureFlag extends Omit<FeatureFlagUpdate, 'expectedRevision'> {
+  revision: number
+  owner: string | null
+  reviewDate: string | null
+  key: FeatureFlagKey
+  updatedAt: string
 }

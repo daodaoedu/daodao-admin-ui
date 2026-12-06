@@ -16,19 +16,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useAuditLogs } from '@/hooks/useAuditLogs'
+import { mapAuditLog } from '@/lib/audit-log'
 import { cn } from '@/lib/utils'
 
 type ActionType = '登入' | '角色變更' | '用戶停用' | '設定修改' | '資料匯出' | '通知發送'
-
-interface AuditLogItem {
-  id: number
-  time: string
-  admin: string
-  actionType: ActionType
-  target: string
-  detail: string
-  ip: string
-}
 
 const actionBadgeClass: Record<ActionType, string> = {
   登入: 'bg-success/15 text-success',
@@ -39,7 +30,6 @@ const actionBadgeClass: Record<ActionType, string> = {
   通知發送: 'bg-info/15 text-info',
 }
 
-const adminOptions = ['全部', 'Admin1', 'Admin2'] as const
 const actionOptions: ('全部' | ActionType)[] = [
   '全部',
   '登入',
@@ -49,14 +39,14 @@ const actionOptions: ('全部' | ActionType)[] = [
   '資料匯出',
   '通知發送',
 ]
-const ADMIN_FILTER_OPTIONS = adminOptions.map((admin) => ({
-  value: admin,
-  label: admin === '全部' ? '全部管理員' : admin,
-}))
-const ACTION_FILTER_OPTIONS = actionOptions.map((action) => ({
-  value: action,
-  label: action === '全部' ? '全部類型' : action,
-}))
+const ACTION_FILTER_OPTIONS = [
+  ...actionOptions.map((action) => ({
+    value: action,
+    label: action === '全部' ? '全部類型' : action,
+  })),
+  { value: 'feature_flag.create', label: '功能登錄' },
+  { value: 'feature_flag.update', label: '功能設定修改' },
+]
 
 const exportColumns = [
   { key: 'time', header: '時間' },
@@ -68,7 +58,7 @@ const exportColumns = [
 ]
 
 export function AuditLogPage() {
-  const [adminFilter, setAdminFilter] = useState<string>('全部')
+  const [adminFilter, setAdminFilter] = useState('')
   const [actionFilter, setActionFilter] = useState<string>('全部')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -83,8 +73,13 @@ export function AuditLogPage() {
 
   const PAGE_SIZE = 5
 
-  const { data: apiData } = useAuditLogs({
-    admin: adminFilter !== '全部' ? adminFilter : undefined,
+  const {
+    data: apiData,
+    isPending,
+    isError,
+    refetch,
+  } = useAuditLogs({
+    adminId: adminFilter ? Number(adminFilter) : undefined,
     actionType: actionFilter !== '全部' ? actionFilter : undefined,
     dateFrom: dateFrom || undefined,
     dateTo: dateTo || undefined,
@@ -93,27 +88,11 @@ export function AuditLogPage() {
     offset: (page - 1) * PAGE_SIZE,
   })
 
-  const allLogs = (apiData?.items as unknown as AuditLogItem[] | undefined) ?? []
-
-  const filtered = allLogs.filter((log) => {
-    if (adminFilter !== '全部' && log.admin !== adminFilter) return false
-    if (actionFilter !== '全部' && log.actionType !== actionFilter) return false
-    if (dateFrom && log.time < dateFrom) return false
-    if (dateTo && log.time.slice(0, 10) > dateTo) return false
-    if (searchText) {
-      const q = searchText.toLowerCase()
-      const haystack =
-        `${log.admin} ${log.actionType} ${log.target} ${log.detail} ${log.ip}`.toLowerCase()
-      if (!haystack.includes(q)) return false
-    }
-    return true
-  })
-
-  const serverTotal = apiData?.total ?? filtered.length
+  // Filtering and pagination belong to the server; a second client filter hides valid targetId matches.
+  const filtered = (apiData?.items ?? []).map(mapAuditLog)
+  const serverTotal = apiData?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(serverTotal / PAGE_SIZE))
-  const paginated = apiData?.items
-    ? filtered
-    : filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const paginated = filtered
 
   return (
     <div className="space-y-6">
@@ -136,17 +115,20 @@ export function AuditLogPage() {
             htmlFor="audit-admin-filter"
             className="mb-1 block text-xs font-medium text-muted-foreground"
           >
-            管理員
+            管理員 ID
           </label>
-          <Select
+          <Input
             id="audit-admin-filter"
+            type="number"
+            min="1"
+            step="1"
+            placeholder="全部管理員"
             value={adminFilter}
-            onValueChange={(value) => {
-              setAdminFilter(value)
+            onChange={(event) => {
+              setAdminFilter(event.target.value)
               setPage(1)
             }}
-            options={ADMIN_FILTER_OPTIONS}
-            triggerClassName="rounded-md border border-input bg-card px-3 py-1.5 text-sm text-foreground transition-colors duration-150 h-9 focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+            className="w-40"
           />
         </div>
 
@@ -179,7 +161,7 @@ export function AuditLogPage() {
           <Input
             id="audit-date-from"
             type="date"
-            className="w-40"
+            className="w-40 [color-scheme:light] dark:[color-scheme:dark]"
             value={dateFrom}
             onChange={(e) => {
               setDateFrom(e.target.value)
@@ -198,7 +180,7 @@ export function AuditLogPage() {
           <Input
             id="audit-date-to"
             type="date"
-            className="w-40"
+            className="w-40 [color-scheme:light] dark:[color-scheme:dark]"
             value={dateTo}
             onChange={(e) => {
               setDateTo(e.target.value)
@@ -212,7 +194,7 @@ export function AuditLogPage() {
             htmlFor="audit-search"
             className="mb-1 block text-xs font-medium text-muted-foreground"
           >
-            全文搜尋
+            搜尋操作類型或目標
           </label>
           <div className="relative">
             <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -230,6 +212,15 @@ export function AuditLogPage() {
         </div>
       </div>
 
+      {isPending && <p role="status">正在讀取審計日誌…</p>}
+      {isError && (
+        <div role="alert" className="space-y-2 text-destructive">
+          <p>無法讀取審計日誌，請重試。</p>
+          <Button type="button" variant="secondary" onClick={() => void refetch()}>
+            重新載入日誌
+          </Button>
+        </div>
+      )}
       {/* Log Table */}
       <div className="overflow-x-auto rounded-xl border border-[var(--admin-card-border)] bg-card/95 p-5 shadow-sm">
         <Table>
@@ -244,7 +235,7 @@ export function AuditLogPage() {
             {paginated.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="text-center text-muted-foreground">
-                  無符合條件的日誌
+                  {isPending || isError ? '—' : '無符合條件的日誌'}
                 </TableCell>
               </TableRow>
             ) : (
@@ -256,7 +247,8 @@ export function AuditLogPage() {
                     <span
                       className={cn(
                         'inline-block rounded-full px-2.5 py-0.5 text-xs font-medium',
-                        actionBadgeClass[log.actionType],
+                        actionBadgeClass[log.actionType as ActionType] ??
+                          'bg-muted text-foreground',
                       )}
                     >
                       {log.actionType}
@@ -277,7 +269,7 @@ export function AuditLogPage() {
       {/* Pagination */}
       <div className="flex items-center justify-between text-sm text-muted-foreground">
         <span>
-          共 {filtered.length} 筆日誌，第 {page}/{totalPages} 頁
+          共 {serverTotal} 筆日誌，第 {page}/{totalPages} 頁
         </span>
         <div className="flex gap-2">
           <Button
@@ -325,7 +317,7 @@ export function AuditLogPage() {
             <Input
               id="audit-lock-from"
               type="date"
-              className="w-44"
+              className="w-44 [color-scheme:light] dark:[color-scheme:dark]"
               value={lockFrom}
               onChange={(e) => setLockFrom(e.target.value)}
             />
@@ -340,7 +332,7 @@ export function AuditLogPage() {
             <Input
               id="audit-lock-to"
               type="date"
-              className="w-44"
+              className="w-44 [color-scheme:light] dark:[color-scheme:dark]"
               value={lockTo}
               onChange={(e) => setLockTo(e.target.value)}
             />

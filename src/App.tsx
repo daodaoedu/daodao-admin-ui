@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import { ProtectedRoute } from '@/auth/ProtectedRoute'
 import { AppShell } from '@/components/layout/AppShell'
+import { USE_PREVIEW_MOCK } from '@/config'
+import { peekPostLoginPath } from '@/lib/post-login-redirect'
 
 // Existing pages (eager load)
 import { AuthCallbackPage } from '@/pages/AuthCallbackPage'
@@ -37,6 +39,17 @@ const RolesPermissionsPage = lazy(() =>
 const UserManagementPage = lazy(() =>
   import('@/pages/UserManagementPage').then((m) => ({ default: m.UserManagementPage })),
 )
+const OrganizationManagementPage = lazy(() =>
+  import('@/pages/OrganizationManagementPage').then((m) => ({
+    default: m.OrganizationManagementPage,
+  })),
+)
+const GroupChallengesPage = lazy(() =>
+  import('@/pages/GroupChallengesPage').then((m) => ({ default: m.GroupChallengesPage })),
+)
+const InspirationDecksPage = lazy(() =>
+  import('@/pages/InspirationDecksPage').then((m) => ({ default: m.InspirationDecksPage })),
+)
 
 // New pages (Phase 1+)
 const UserAnalyticsPage = lazy(() =>
@@ -50,6 +63,9 @@ const UserDetailPage = lazy(() =>
 )
 const PracticesPage = lazy(() =>
   import('@/pages/PracticesPage').then((m) => ({ default: m.PracticesPage })),
+)
+const FeatureFlagsPage = lazy(() =>
+  import('@/pages/FeatureFlagsPage').then((m) => ({ default: m.FeatureFlagsPage })),
 )
 const SystemMonitorPage = lazy(() =>
   import('@/pages/SystemMonitorPage').then((m) => ({ default: m.SystemMonitorPage })),
@@ -166,7 +182,15 @@ export function App() {
     <Routes>
       <Route
         path="/login"
-        element={isLoading ? null : isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />}
+        element={
+          USE_PREVIEW_MOCK ? (
+            <Navigate to="/dashboard" replace />
+          ) : isLoading ? null : isAuthenticated ? (
+            <Navigate to={peekPostLoginPath()} replace />
+          ) : (
+            <LoginPage />
+          )
+        }
       />
       <Route path="/auth/callback" element={<AuthCallbackPage />} />
       <Route element={<ProtectedRoute />}>
@@ -231,6 +255,14 @@ export function App() {
             element={
               <LazyPage>
                 <UserManagementPage />
+              </LazyPage>
+            }
+          />
+          <Route
+            path="/organizations"
+            element={
+              <LazyPage>
+                <OrganizationManagementPage />
               </LazyPage>
             }
           />
@@ -365,6 +397,14 @@ export function App() {
 
           {/* 系統 */}
           <Route
+            path="/feature-flags"
+            element={
+              <LazyPage>
+                <FeatureFlagsPage />
+              </LazyPage>
+            }
+          />
+          <Route
             path="/system-monitor"
             element={
               <LazyPage>
@@ -487,6 +527,24 @@ export function App() {
             element={
               <LazyPage>
                 <LeaderboardsPage />
+              </LazyPage>
+            }
+          />
+
+          {/* 共同挑戰 */}
+          <Route
+            path="/group-challenges"
+            element={
+              <LazyPage>
+                <GroupChallengesPage />
+              </LazyPage>
+            }
+          />
+          <Route
+            path="/inspiration-decks"
+            element={
+              <LazyPage>
+                <InspirationDecksPage />
               </LazyPage>
             }
           />
