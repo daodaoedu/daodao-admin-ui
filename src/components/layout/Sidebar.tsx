@@ -37,7 +37,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { type ReactNode, useCallback, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -362,6 +362,17 @@ export function Sidebar({ onClose }: { onClose: () => void }) {
 
 export function MobileHeader({ children }: { children?: ReactNode }) {
   const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    // Hiding modal content with lg:hidden does not release Radix's interaction locks.
+    const desktop = window.matchMedia('(min-width: 1024px)')
+    const closeAtDesktop = () => {
+      if (desktop.matches) setOpen(false)
+    }
+    closeAtDesktop()
+    desktop.addEventListener('change', closeAtDesktop)
+    return () => desktop.removeEventListener('change', closeAtDesktop)
+  }, [])
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
