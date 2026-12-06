@@ -151,6 +151,7 @@ const navGroups: NavGroup[] = [
   {
     title: '系統',
     items: [
+      { to: '/feature-flags', label: '功能管理', icon: Settings },
       { to: '/system-monitor', label: '系統監控', icon: Monitor },
       { to: '/audit-log', label: '審計日誌', icon: Folder },
     ],
