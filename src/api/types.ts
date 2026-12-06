@@ -1207,19 +1207,27 @@ export type FeatureFlagKey = string
 export type FeatureStage = 'off' | 'alpha' | 'beta' | 'ga'
 
 export interface FeatureFlagCreate {
+  owner?: string | null
+  reviewDate?: string | null
   key: string
   name: string
   description: string
 }
 
 export interface FeatureFlagUpdate {
+  expectedRevision: number
+  owner?: string | null
+  reviewDate?: string | null
   name: string
   description: string
   stage: FeatureStage
   organizationIds: number[]
 }
 
-export interface AdminFeatureFlag extends FeatureFlagUpdate {
+export interface AdminFeatureFlag extends Omit<FeatureFlagUpdate, 'expectedRevision'> {
+  revision: number
+  owner: string | null
+  reviewDate: string | null
   key: FeatureFlagKey
   updatedAt: string
 }

@@ -36,6 +36,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { Dialog as DialogPrimitive } from 'radix-ui'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
@@ -56,7 +57,10 @@ interface NavGroup {
 const navGroups: NavGroup[] = [
   {
     title: '總覽',
-    items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }],
+    items: [
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/feature-flags', label: '功能管理', icon: Settings },
+    ],
   },
   {
     title: '用戶',
@@ -151,7 +155,6 @@ const navGroups: NavGroup[] = [
   {
     title: '系統',
     items: [
-      { to: '/feature-flags', label: '功能管理', icon: Settings },
       { to: '/system-monitor', label: '系統監控', icon: Monitor },
       { to: '/audit-log', label: '審計日誌', icon: Folder },
     ],
@@ -212,18 +215,23 @@ function SidebarGroup({
 
   return (
     <div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={onToggle}
-        className="rounded-lg border border-[var(--admin-panel-border)] bg-background/70 p-2.5 shadow-sm w-full justify-between rounded-md border border-transparent px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 transition-colors hover:border-border hover:text-foreground"
-      >
-        {group.title}
-        <ChevronDown
-          className={cn('h-3 w-3 transition-transform duration-200', collapsed && '-rotate-90')}
-        />
-      </Button>
+      {group.title === '總覽' ? (
+        <p className="px-3 py-2 text-xs font-semibold text-muted-foreground">總覽</p>
+      ) : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+          className="rounded-lg border border-[var(--admin-panel-border)] bg-background/70 p-2.5 shadow-sm w-full justify-between rounded-md border border-transparent px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 transition-colors hover:border-border hover:text-foreground"
+        >
+          {group.title}
+          <ChevronDown
+            className={cn('h-3 w-3 transition-transform duration-200', collapsed && '-rotate-90')}
+          />
+        </Button>
+      )}
       <div
         className={cn(
           'mt-0.5 space-y-0.5 overflow-hidden transition-all duration-200',
@@ -309,7 +317,7 @@ function SidebarContent({
           <SidebarGroup
             key={group.title}
             group={group}
-            collapsed={!!collapsed[group.title]}
+            collapsed={group.title !== '總覽' && !!collapsed[group.title]}
             onToggle={() => toggle(group.title)}
             onNavigate={onNavigate}
           />
@@ -356,26 +364,30 @@ export function MobileHeader({ children }: { children?: ReactNode }) {
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = 'hidden'
-      return () => {
-        document.body.style.overflow = ''
-      }
+    // Hiding modal content with lg:hidden does not release Radix's interaction locks.
+    const desktop = window.matchMedia('(min-width: 1024px)')
+    const closeAtDesktop = () => {
+      if (desktop.matches) setOpen(false)
     }
-  }, [open])
+    closeAtDesktop()
+    desktop.addEventListener('change', closeAtDesktop)
+    return () => desktop.removeEventListener('change', closeAtDesktop)
+  }, [])
 
   return (
-    <>
+    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <header className="flex lg:hidden h-14 items-center gap-3 border-b border-border bg-background px-4">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => setOpen(true)}
-          className="text-foreground"
-        >
-          <Menu className="h-5 w-5" />
-        </Button>
+        <DialogPrimitive.Trigger asChild>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="text-foreground min-h-11 min-w-11"
+            aria-label="開啟導覽選單"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+        </DialogPrimitive.Trigger>
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary">
             <span className="text-xs font-bold text-primary-foreground">D</span>
@@ -385,31 +397,16 @@ export function MobileHeader({ children }: { children?: ReactNode }) {
         {children}
       </header>
 
-      {open && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            aria-label="Close sidebar"
-            className="fixed inset-0 bg-black/40 backdrop-blur-sm cursor-default p-0"
-            onClick={() => setOpen(false)}
-          />
-          <aside className="absolute inset-y-0 left-0 z-10 flex w-72 flex-col bg-sidebar backdrop-blur-xl animate-in slide-in-from-left duration-200">
-            <div className="h-14 border-b border-sidebar-border/70" />
-            <div className="absolute right-3 top-3.5 z-10">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => setOpen(false)}
-                className="rounded-md p-1 text-muted-foreground hover:bg-accent"
-              >
-                <X className="h-5 w-5" />
-              </Button>
-            </div>
-            <SidebarContent onNavigate={() => setOpen(false)} />
-          </aside>
-        </div>
-      )}
-    </>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm lg:hidden" />
+        <DialogPrimitive.Content className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[90vw] flex-col bg-sidebar lg:hidden">
+          <DialogPrimitive.Title className="sr-only">管理導覽</DialogPrimitive.Title>
+          <DialogPrimitive.Description className="sr-only">
+            選擇後台管理功能。
+          </DialogPrimitive.Description>
+          <SidebarContent onNavigate={() => setOpen(false)} onClose={() => setOpen(false)} />
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }
