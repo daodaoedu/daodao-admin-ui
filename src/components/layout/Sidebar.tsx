@@ -40,6 +40,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
+import { filterNavGroupsByRole } from '@/auth/roles'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -313,7 +314,7 @@ function SidebarContent({
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-3 scrollbar-hide">
-        {navGroups.map((group) => (
+        {filterNavGroupsByRole(navGroups, adminInfo?.roles).map((group) => (
           <SidebarGroup
             key={group.title}
             group={group}

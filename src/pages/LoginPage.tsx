@@ -3,28 +3,14 @@ import { useAuth } from '@/auth/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 
-export function LoginPage() {
-  const { login, loginWithGoogle } = useAuth()
-  const [showTokenInput, setShowTokenInput] = useState(false)
-  const [token, setToken] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+/**
+ * 貼上 JWT 登入只給本機開發用（#49）：`import.meta.env.DEV` 在 build 時固定為 false，
+ * 正式 build（含 admin-dev）不會打包這段，部署環境只剩 Google 登入。
+ */
+const SHOW_DEV_TOKEN_LOGIN = import.meta.env.DEV
 
-  const handleTokenSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    setError('')
-    try {
-      const ok = await login(token.trim())
-      if (!ok) {
-        setError('驗證失敗：請確認 token 有效且具有 admin 權限')
-      }
-    } catch {
-      setError('登入發生錯誤，請稍後再試')
-    } finally {
-      setLoading(false)
-    }
-  }
+export function LoginPage() {
+  const { loginWithGoogle } = useAuth()
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -62,48 +48,78 @@ export function LoginPage() {
           使用 Google 帳號登入
         </Button>
 
-        <div className="my-6 flex items-center gap-3">
-          <div className="h-px flex-1 bg-border" />
-          <span className="text-xs text-muted-foreground">或</span>
-          <div className="h-px flex-1 bg-border" />
-        </div>
-
-        {!showTokenInput ? (
-          <button
-            type="button"
-            className="w-full text-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-            onClick={() => setShowTokenInput(true)}
-          >
-            使用 JWT Token 登入
-          </button>
-        ) : (
-          <form onSubmit={handleTokenSubmit} className="space-y-4">
-            <div>
-              <label htmlFor="jwt-token" className="mb-1 block text-sm font-medium text-foreground">
-                JWT Token
-              </label>
-              <Textarea
-                id="jwt-token"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                rows={4}
-                placeholder="貼上您的 JWT token..."
-                className="font-mono text-sm text-foreground placeholder:text-muted-foreground"
-                required
-              />
-            </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button
-              type="submit"
-              variant="secondary"
-              disabled={loading}
-              className="w-full rounded-md"
-            >
-              {loading ? '驗證中...' : '驗證 Token'}
-            </Button>
-          </form>
-        )}
+        {SHOW_DEV_TOKEN_LOGIN && <DevTokenLogin />}
       </div>
     </div>
+  )
+}
+
+function DevTokenLogin() {
+  const { login } = useAuth()
+  const [showTokenInput, setShowTokenInput] = useState(false)
+  const [token, setToken] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const handleTokenSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true)
+    setError('')
+    try {
+      const ok = await login(token.trim())
+      if (!ok) {
+        setError('驗證失敗：請確認 token 有效且具有 admin 權限')
+      }
+    } catch {
+      setError('登入發生錯誤，請稍後再試')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="my-6 flex items-center gap-3">
+        <div className="h-px flex-1 bg-border" />
+        <span className="text-xs text-muted-foreground">或（僅本機開發）</span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+
+      {!showTokenInput ? (
+        <button
+          type="button"
+          className="w-full text-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          onClick={() => setShowTokenInput(true)}
+        >
+          使用 JWT Token 登入
+        </button>
+      ) : (
+        <form onSubmit={handleTokenSubmit} className="space-y-4">
+          <div>
+            <label htmlFor="jwt-token" className="mb-1 block text-sm font-medium text-foreground">
+              JWT Token
+            </label>
+            <Textarea
+              id="jwt-token"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              rows={4}
+              placeholder="貼上您的 JWT token..."
+              className="font-mono text-sm text-foreground placeholder:text-muted-foreground"
+              required
+            />
+          </div>
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={loading}
+            className="w-full rounded-md"
+          >
+            {loading ? '驗證中...' : '驗證 Token'}
+          </Button>
+        </form>
+      )}
+    </>
   )
 }
