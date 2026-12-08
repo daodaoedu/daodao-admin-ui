@@ -8,6 +8,8 @@ RUN corepack enable && corepack prepare pnpm@10.20.0 --activate
 
 # 先複製 lock 檔安裝依賴（利用 Docker 層快取）
 COPY package.json pnpm-lock.yaml ./
+# vendor/ 放 SheetJS 官方 tarball（package.json 以 file: 引用），install 前就要在
+COPY vendor ./vendor
 RUN pnpm install --frozen-lockfile
 
 # 複製原始碼並建置
