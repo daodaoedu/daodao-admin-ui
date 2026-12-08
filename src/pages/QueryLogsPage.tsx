@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { toQueryLogDetailFields } from '@/lib/query-log-detail'
 
 const LIMIT = 50
 
@@ -174,9 +175,14 @@ export function QueryLogsPage() {
       {selected && (
         <div className="rounded-xl border border-[var(--admin-card-border)] bg-card/95 p-5 shadow-sm p-5">
           <h3 className="mb-3 font-semibold">Log #{selected.id} 詳情</h3>
-          <pre className="overflow-x-auto rounded bg-muted p-3 text-xs">
-            {JSON.stringify(selected, null, 2)}
-          </pre>
+          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+            {toQueryLogDetailFields(selected).map(({ label, value }) => (
+              <div key={label} className="flex min-w-0 gap-3">
+                <dt className="w-28 shrink-0 text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 break-words font-mono text-xs leading-5">{value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       )}
 

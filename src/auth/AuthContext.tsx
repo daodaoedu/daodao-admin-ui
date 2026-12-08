@@ -9,12 +9,11 @@ import {
 } from 'react'
 import { authLogout, getAuthMe } from '@/api/admin'
 import { TOKEN_KEY } from '@/api/client'
-import type { AuthMeUser } from '@/api/types'
+import type { AuthMeData } from '@/api/types'
 import { USE_PREVIEW_MOCK } from '@/config'
+import { isAdminRole } from './roles'
 
-const ADMIN_ROLES = ['admin', 'superadmin', 'Admin', 'SuperAdmin']
-
-interface AdminInfo {
+export interface AdminInfo {
   userId: string
   nickname: string | null
   email: string | null
@@ -23,22 +22,26 @@ interface AdminInfo {
   permissions: string[]
 }
 
+/** refreshSession 的結果：callback 頁依此決定導向或顯示哪個錯誤 */
+export type SessionResult = 'ok' | 'not_admin' | 'error'
+
 interface AuthContextValue {
   isAuthenticated: boolean
   isLoading: boolean
   adminInfo: AdminInfo | null
   login: (token: string) => Promise<boolean>
+  /** 以目前 cookie／token 重新向 /auth/me 確認身分並更新登入狀態（OAuth callback 用） */
+  refreshSession: () => Promise<SessionResult>
   loginWithGoogle: () => void
   logout: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-function hasAdminRole(roles: string[]): boolean {
-  return roles.some((r) => ADMIN_ROLES.includes(r))
-}
-
-function toAdminInfo(user: AuthMeUser): AdminInfo {
+/** /auth/me 的結果轉成管理員資訊；臨時帳號或非管理員回 null */
+export function toAdminSession(data: AuthMeData): AdminInfo | null {
+  const { user, isTemporary } = data
+  if (isTemporary || !isAdminRole(user.roles)) return null
   return {
     userId: user.id,
     nickname: user.nickname ?? user.name,
@@ -50,9 +53,26 @@ function toAdminInfo(user: AuthMeUser): AdminInfo {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false)
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [adminInfo, setAdminInfo] = useState<AdminInfo | null>(null)
+
+  const refreshSession = useCallback(async (): Promise<SessionResult> => {
+    try {
+      const res = await getAuthMe()
+      const session = toAdminSession(res.data.data)
+      if (!session) {
+        localStorage.removeItem(TOKEN_KEY)
+        setAdminInfo(null)
+        return 'not_admin'
+      }
+      setAdminInfo(session)
+      return 'ok'
+    } catch {
+      localStorage.removeItem(TOKEN_KEY)
+      setAdminInfo(null)
+      return 'error'
+    }
+  }, [])
 
   useEffect(() => {
     // 預覽模式不打 /auth/me：後端可達時會回 401，且預覽本來就不需要登入狀態
@@ -60,43 +80,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false)
       return
     }
-    getAuthMe()
-      .then((res) => {
-        const { user, isTemporary } = res.data.data
-        if (isTemporary || !hasAdminRole(user.roles)) {
-          throw new Error('not admin')
-        }
-        setAdminInfo(toAdminInfo(user))
-        setIsAuthenticated(true)
-      })
-      .catch(() => {
-        localStorage.removeItem(TOKEN_KEY)
-        setIsAuthenticated(false)
-      })
-      .finally(() => {
-        setIsLoading(false)
-      })
-  }, [])
+    refreshSession().finally(() => setIsLoading(false))
+  }, [refreshSession])
 
-  const login = useCallback(async (token: string): Promise<boolean> => {
-    localStorage.setItem(TOKEN_KEY, token)
-    try {
-      const res = await getAuthMe()
-      const { user, isTemporary } = res.data.data
-      if (isTemporary || !hasAdminRole(user.roles)) {
-        localStorage.removeItem(TOKEN_KEY)
-        setIsAuthenticated(false)
-        return false
-      }
-      setAdminInfo(toAdminInfo(user))
-      setIsAuthenticated(true)
-      return true
-    } catch {
-      localStorage.removeItem(TOKEN_KEY)
-      setIsAuthenticated(false)
-      return false
-    }
-  }, [])
+  // 貼上 JWT 登入只在本機 dev build 提供（見 LoginPage，#49）
+  const login = useCallback(
+    async (token: string): Promise<boolean> => {
+      localStorage.setItem(TOKEN_KEY, token)
+      return (await refreshSession()) === 'ok'
+    },
+    [refreshSession],
+  )
 
   const loginWithGoogle = useCallback(() => {
     window.location.href = '/daodao-server/api/v1/auth/google?redirectUrl=/dashboard&source=admin'
@@ -109,13 +103,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // ignore
     }
     localStorage.removeItem(TOKEN_KEY)
-    setIsAuthenticated(false)
     setAdminInfo(null)
   }, [])
 
   const value = useMemo(
-    () => ({ isAuthenticated, isLoading, adminInfo, login, loginWithGoogle, logout }),
-    [isAuthenticated, isLoading, adminInfo, login, loginWithGoogle, logout],
+    () => ({
+      isAuthenticated: adminInfo !== null,
+      isLoading,
+      adminInfo,
+      login,
+      refreshSession,
+      loginWithGoogle,
+      logout,
+    }),
+    [isLoading, adminInfo, login, refreshSession, loginWithGoogle, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

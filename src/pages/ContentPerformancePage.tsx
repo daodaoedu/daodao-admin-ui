@@ -40,6 +40,7 @@ import {
   useSetContentFeatured,
 } from '@/hooks/useContentPerformance'
 import { usePersonaStats } from '@/hooks/useOnboardingAnalytics'
+import { CONTENT_PERFORMANCE_EXPORT_COLUMNS } from '@/lib/content-performance-export'
 import { cn } from '@/lib/utils'
 
 type SortField = 'views' | 'uniqueViews' | 'depth' | 'avgTime' | 'interactionRate'
@@ -282,19 +283,7 @@ export function ContentPerformancePage() {
             </div>
             <ExportButton
               data={sorted as unknown as Record<string, unknown>[]}
-              columns={[
-                { key: 'title', header: '標題' },
-                { key: 'creatorName', header: '建立者' },
-                { key: 'creatorEmail', header: 'Email' },
-                { key: 'copyCount', header: '被複製次數' },
-                { key: 'copiedFromTitle', header: '複製來源' },
-                { key: 'views', header: '瀏覽數' },
-                { key: 'uniqueViews', header: '不重複瀏覽者' },
-                { key: 'depth', header: '閱讀深度%' },
-                { key: 'avgTime', header: '平均停留(分)' },
-                { key: 'interactionRate', header: '互動率%' },
-                { key: 'featured', header: '精選' },
-              ]}
+              columns={[...CONTENT_PERFORMANCE_EXPORT_COLUMNS]}
               fileName="content-performance"
             />
           </div>
