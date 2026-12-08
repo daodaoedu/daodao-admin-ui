@@ -1,32 +1,33 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getAuthMe } from '@/api/admin'
-import { TOKEN_KEY } from '@/api/client'
+import { useAuth } from '@/auth/AuthContext'
 import { peekPostLoginPath } from '@/lib/post-login-redirect'
+
+const CALLBACK_ERRORS = {
+  not_admin: '此帳號沒有管理員權限',
+  error: '驗證失敗，請重新登入',
+} as const
 
 export function AuthCallbackPage() {
   const navigate = useNavigate()
+  const { refreshSession } = useAuth()
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    getAuthMe()
-      .then((res) => {
-        const { user, isTemporary } = res.data.data
-        const isAdmin = user.roles.some((r) =>
-          ['admin', 'superadmin', 'Admin', 'SuperAdmin'].includes(r),
-        )
-        if (isTemporary || !isAdmin) {
-          setError('此帳號沒有管理員權限')
-          localStorage.removeItem(TOKEN_KEY)
-          return
-        }
+    let cancelled = false
+    // 統一走 AuthContext 判斷管理員身分並更新登入狀態，不再整頁重新載入（#35）
+    refreshSession().then((result) => {
+      if (cancelled) return
+      if (result === 'ok') {
         navigate(peekPostLoginPath(), { replace: true })
-        window.location.reload()
-      })
-      .catch(() => {
-        setError('驗證失敗，請重新登入')
-      })
-  }, [navigate])
+        return
+      }
+      setError(CALLBACK_ERRORS[result])
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [navigate, refreshSession])
 
   if (error) {
     return (
