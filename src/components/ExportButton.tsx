@@ -1,6 +1,11 @@
 import { Download, FileSpreadsheet, FileText } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import {
+  type ExportRowsResult,
+  normalizeExportRows,
+  truncatedExportMessage,
+} from '@/lib/fetch-all-pages'
 import { cn } from '@/lib/utils'
 
 interface ColumnConfig {
@@ -13,7 +18,7 @@ interface ExportButtonProps {
   columns: ColumnConfig[]
   fileName: string
   disabled?: boolean
-  fetchAll?: () => Promise<Record<string, unknown>[]>
+  fetchAll?: () => Promise<ExportRowsResult>
 }
 
 export function ExportButton({ data, columns, fileName, disabled, fetchAll }: ExportButtonProps) {
@@ -39,7 +44,9 @@ export function ExportButton({ data, columns, fileName, disabled, fetchAll }: Ex
       setOpen(false)
 
       try {
-        const exportData = fetchAll ? await fetchAll() : data
+        const { rows: exportData, truncated } = normalizeExportRows(
+          fetchAll ? await fetchAll() : data,
+        )
 
         if (exportData.length === 0) {
           alert('沒有資料可匯出')
@@ -61,6 +68,10 @@ export function ExportButton({ data, columns, fileName, disabled, fetchAll }: Ex
           writeFile(wb, `${name}.csv`, { bookType: 'csv' })
         } else {
           writeFile(wb, `${name}.xlsx`, { bookType: 'xlsx' })
+        }
+
+        if (truncated) {
+          alert(truncatedExportMessage(exportData.length))
         }
       } catch (error) {
         console.error('Export failed:', error)

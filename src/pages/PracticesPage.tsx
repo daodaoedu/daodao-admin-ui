@@ -42,6 +42,7 @@ import {
 import { getPracticePublicUrl } from '@/config'
 import { usePracticeStats } from '@/hooks/usePracticeStats'
 import { useUserTags } from '@/hooks/useUserTags'
+import { fetchAllPages } from '@/lib/fetch-all-pages'
 import { cn } from '@/lib/utils'
 
 type SortField = 'createdAt' | 'updatedAt' | 'likeCount'
@@ -760,35 +761,27 @@ export function PracticesPage() {
   }))
 
   const fetchAllPractices = useCallback(async () => {
-    const MAX_PAGES = 200
-    const allItems: PracticeEntity[] = []
-    let page = 1
-    const perPage = 100
-    let hasMore = true
+    const { items: allItems, truncated } = await fetchAllPages<PracticeEntity>(
+      async (page, perPage) => {
+        const response = await listPractices({
+          page,
+          limit: perPage,
+          query: search || undefined,
+          status: statusFilter,
+          privacyStatus: privacyFilter === 'all' ? undefined : privacyFilter,
+          durationDays: durationFilter !== 'all' ? Number(durationFilter) : undefined,
+          tagId: tagFilter !== 'all' ? Number(tagFilter) : undefined,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+          sort,
+          order,
+        }).then((r) => r.data)
 
-    while (hasMore && page <= MAX_PAGES) {
-      const response = await listPractices({
-        page,
-        limit: perPage,
-        query: search || undefined,
-        status: statusFilter,
-        privacyStatus: privacyFilter === 'all' ? undefined : privacyFilter,
-        durationDays: durationFilter !== 'all' ? Number(durationFilter) : undefined,
-        tagId: tagFilter !== 'all' ? Number(tagFilter) : undefined,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
-        sort,
-        order,
-      }).then((r) => r.data)
+        return { items: response?.data ?? [], hasNext: response?.pagination?.hasNext ?? false }
+      },
+    )
 
-      const items = response?.data ?? []
-      allItems.push(...items)
-
-      hasMore = response?.pagination?.hasNext ?? false
-      page++
-    }
-
-    return allItems.map((p) => ({
+    const rows = allItems.map((p) => ({
       title: p.title,
       status: statusConfig[p.status].label,
       privacy: getPrivacyLabel(p.privacyStatus),
@@ -800,6 +793,7 @@ export function PracticesPage() {
       likes: p.stats.likeCount,
       comments: p.stats.commentCount,
     })) as unknown as Record<string, unknown>[]
+    return { rows, truncated }
   }, [
     search,
     statusFilter,
