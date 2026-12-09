@@ -266,9 +266,10 @@ export const getEngagementStats = (params?: { days?: number }) =>
     params,
   })
 
+// 走 admin 專用端點（需管理員），不借用一般使用者的公開 /persona/profile（#52）
 export const getUserPersonaProfile = (userUuid: string) =>
   apiClient.get<ApiResponse<PersonaUserProfile>>(
-    `/daodao-server/api/v1/persona/profile/${userUuid}`,
+    `/daodao-server/api/v1/admin/users/${userUuid}/persona`,
   )
 
 export const listPersonaUsers = (params?: {
