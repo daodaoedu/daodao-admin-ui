@@ -7,11 +7,18 @@ import {
   useMemo,
   useState,
 } from 'react'
-import { authLogout, getAuthMe } from '@/api/admin'
-import { TOKEN_KEY } from '@/api/client'
+import { authLogout, createAdminSession, getAuthMe, logoutAdminSession } from '@/api/admin'
+import { readCsrfToken } from '@/api/csrf'
 import type { AuthMeData } from '@/api/types'
 import { USE_PREVIEW_MOCK } from '@/config'
+import { ensureAdminSession, loginWithPastedToken } from './admin-session'
 import { isAdminRole } from './roles'
+
+const sessionDeps = () => ({
+  storage: localStorage,
+  hasCsrfCookie: () => !!readCsrfToken(),
+  createSession: (bearer?: string) => createAdminSession(bearer),
+})
 
 export interface AdminInfo {
   userId: string
@@ -30,8 +37,8 @@ interface AuthContextValue {
   isLoading: boolean
   adminInfo: AdminInfo | null
   login: (token: string) => Promise<boolean>
-  /** 以目前 cookie／token 重新向 /auth/me 確認身分並更新登入狀態（OAuth callback 用） */
-  refreshSession: () => Promise<SessionResult>
+  /** 確保 admin session Cookie 存在後向 /auth/me 確認身分（renew：OAuth callback 重新換發） */
+  refreshSession: (options?: { renew?: boolean }) => Promise<SessionResult>
   loginWithGoogle: () => void
   logout: () => void
 }
@@ -56,23 +63,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [adminInfo, setAdminInfo] = useState<AdminInfo | null>(null)
 
-  const refreshSession = useCallback(async (): Promise<SessionResult> => {
-    try {
-      const res = await getAuthMe()
-      const session = toAdminSession(res.data.data)
-      if (!session) {
-        localStorage.removeItem(TOKEN_KEY)
+  const refreshSession = useCallback(
+    async (options?: { renew?: boolean }): Promise<SessionResult> => {
+      // 舊 localStorage token 遷移成 httpOnly Cookie、或以 Google 登入後的 Cookie 建立 admin session（#18）
+      await ensureAdminSession(sessionDeps(), options)
+      try {
+        const res = await getAuthMe()
+        const session = toAdminSession(res.data.data)
+        if (!session) {
+          setAdminInfo(null)
+          return 'not_admin'
+        }
+        setAdminInfo(session)
+        return 'ok'
+      } catch {
         setAdminInfo(null)
-        return 'not_admin'
+        return 'error'
       }
-      setAdminInfo(session)
-      return 'ok'
-    } catch {
-      localStorage.removeItem(TOKEN_KEY)
-      setAdminInfo(null)
-      return 'error'
-    }
-  }, [])
+    },
+    [],
+  )
 
   useEffect(() => {
     // 預覽模式不打 /auth/me：後端可達時會回 401，且預覽本來就不需要登入狀態
@@ -86,7 +96,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 貼上 JWT 登入只在本機 dev build 提供（見 LoginPage，#49）
   const login = useCallback(
     async (token: string): Promise<boolean> => {
-      localStorage.setItem(TOKEN_KEY, token)
+      try {
+        await loginWithPastedToken(token, sessionDeps())
+      } catch {
+        return false
+      }
       return (await refreshSession()) === 'ok'
     },
     [refreshSession],
@@ -97,12 +111,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async () => {
+    // 先由 server 撤銷 admin token 並清 admin Cookie，再登出 f2e 共用 Cookie（順序不可反：
+    // /auth/logout 會優先讀 admin Cookie）
+    try {
+      await logoutAdminSession()
+    } catch {
+      // ignore
+    }
     try {
       await authLogout()
     } catch {
       // ignore
     }
-    localStorage.removeItem(TOKEN_KEY)
     setAdminInfo(null)
   }, [])
 
