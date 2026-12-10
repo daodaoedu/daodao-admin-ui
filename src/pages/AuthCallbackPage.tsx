@@ -16,7 +16,8 @@ export function AuthCallbackPage() {
   useEffect(() => {
     let cancelled = false
     // 統一走 AuthContext 判斷管理員身分並更新登入狀態，不再整頁重新載入（#35）
-    refreshSession().then((result) => {
+    // renew：以這次 Google 登入的 Cookie 重新換發 admin session（#18）
+    refreshSession({ renew: true }).then((result) => {
       if (cancelled) return
       if (result === 'ok') {
         navigate(peekPostLoginPath(), { replace: true })
