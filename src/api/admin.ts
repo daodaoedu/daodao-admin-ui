@@ -1,4 +1,4 @@
-import apiClient, { slowApiClient } from './client'
+import apiClient, { sessionClient, slowApiClient } from './client'
 import type {
   AdminPingData,
   AdminRoadmapItem,
@@ -50,6 +50,21 @@ export const getAuthMe = () =>
   apiClient.get<ApiResponse<AuthMeData>>('/daodao-server/api/v1/auth/me')
 
 export const authLogout = () => apiClient.post('/daodao-server/api/v1/auth/logout')
+
+/**
+ * 建立 admin session：server 設定 httpOnly admin session Cookie 與 CSRF Cookie（daodao-admin-ui#18）。
+ * 帶 bearer 時用於舊 localStorage token 遷移與本機 dev 貼 JWT 登入；否則以既有 Cookie 建立。
+ */
+export const createAdminSession = (bearer?: string) =>
+  sessionClient.post<ApiResponse<{ established: true }>>(
+    '/daodao-server/api/v1/admin/session',
+    undefined,
+    bearer ? { headers: { Authorization: `Bearer ${bearer}` } } : undefined,
+  )
+
+/** 登出 admin session：server 撤銷 admin token 並清除 admin Cookie */
+export const logoutAdminSession = () =>
+  sessionClient.post('/daodao-server/api/v1/admin/session/logout')
 
 export const authRefresh = () =>
   apiClient.post<ApiResponse<{ token: string }>>('/daodao-server/api/v1/auth/refresh')
