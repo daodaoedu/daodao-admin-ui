@@ -1,5 +1,5 @@
 import type { InternalAxiosRequestConfig } from 'axios'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getUserPersonaProfile } from '../admin-community'
 import apiClient from '../client'
 
@@ -10,8 +10,6 @@ describe('getUserPersonaProfile', () => {
 
   beforeEach(() => {
     sent = undefined
-    // client 的 request interceptor 會讀 admin token；測試環境沒有可用的 localStorage
-    vi.stubGlobal('localStorage', { getItem: () => 'admin-token' })
     apiClient.defaults.adapter = async (config) => {
       sent = config
       return {
@@ -26,7 +24,6 @@ describe('getUserPersonaProfile', () => {
 
   afterEach(() => {
     apiClient.defaults.adapter = originalAdapter
-    vi.unstubAllGlobals()
   })
 
   it('打 /api/v1/admin/users/:uuid/persona，不打公開的 /persona/profile', async () => {
@@ -36,7 +33,9 @@ describe('getUserPersonaProfile', () => {
     expect(sent?.method).toBe('get')
     expect(sent?.url).toBe(`/daodao-server/api/v1/admin/users/${uuid}/persona`)
     expect(sent?.url).not.toContain('/persona/profile/')
-    expect(sent?.headers.Authorization).toBe('Bearer admin-token')
+    // 憑證走 server 設定的 httpOnly admin session Cookie（#18），不帶 Bearer
+    expect(sent?.withCredentials).toBe(true)
+    expect(sent?.headers.Authorization).toBeUndefined()
     expect(res.data.data.questions).toEqual([])
   })
 })
