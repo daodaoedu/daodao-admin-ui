@@ -20,6 +20,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useUserTags } from '@/hooks/useUserTags'
+import { fetchAllPages } from '@/lib/fetch-all-pages'
 import { normalizeSortValue } from '@/lib/sort-query'
 
 type PersonaType = 'L' | 'C' | 'A' | 'D' | 'O'
@@ -354,16 +355,10 @@ export function UserManagementPage() {
   const pagination = usersData?.pagination
 
   const fetchAllUsers = useCallback(async () => {
-    const MAX_PAGES = 200
-    const allItems: typeof users = []
-    let currentPage = 1
-    const perPage = 100
-    let hasMore = true
-
-    while (hasMore && currentPage <= MAX_PAGES) {
+    const { items: allItems, truncated } = await fetchAllPages(async (page, perPage) => {
       const response = await listAdminUsers({
         search: search || undefined,
-        page: currentPage,
+        page,
         limit: perPage,
         isActive: statusFilter === '' ? undefined : statusFilter === 'true',
         roleId: roleIdFilter ? Number(roleIdFilter) : undefined,
@@ -385,13 +380,10 @@ export function UserManagementPage() {
         ...user,
         roles: Array.isArray(user.roles) ? user.roles : [],
       }))
-      allItems.push(...items)
+      return { items, hasNext: response?.pagination?.hasNext ?? false }
+    })
 
-      hasMore = response?.pagination?.hasNext ?? false
-      currentPage++
-    }
-
-    return allItems.map((user) => ({
+    const rows = allItems.map((user) => ({
       internalId: user.internalId,
       name: user.name,
       email: user.email,
@@ -404,6 +396,7 @@ export function UserManagementPage() {
       lastActiveAt: user.lastActiveAt ? new Date(user.lastActiveAt).toLocaleString('zh-TW') : '-',
       customId: user.customId ?? '',
     })) as unknown as Record<string, unknown>[]
+    return { rows, truncated }
   }, [
     search,
     statusFilter,
