@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  queryOptions,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   addOrganizationMember,
   approveOrganizationInvitation,
@@ -12,24 +18,72 @@ import {
   revokeOrganizationInvitation,
   updateOrganization,
 } from '@/api/admin-organization'
-import type { OrganizationCreate, OrganizationUpdate } from '@/api/types'
+import type { Organization, OrganizationCreate, OrganizationUpdate } from '@/api/types'
 
 const ORGANIZATION_QUERY_KEY = ['admin', 'organizations'] as const
 
-export function useOrganizations() {
-  return useQuery({
-    queryKey: ORGANIZATION_QUERY_KEY,
-    queryFn: () => listOrganizations().then((response) => response.data.data),
+function organizationMembersOptions(organizationId: number) {
+  return queryOptions({
+    queryKey: [...ORGANIZATION_QUERY_KEY, organizationId, 'members'],
+    queryFn: () => listOrganizationMembers(organizationId).then((response) => response.data.data),
   })
 }
 
-export function useOrganizationMembers(organizationId: number | null) {
-  return useQuery({
-    queryKey: [...ORGANIZATION_QUERY_KEY, organizationId, 'members'],
+function organizationInvitationsOptions(organizationId: number) {
+  return queryOptions({
+    queryKey: [...ORGANIZATION_QUERY_KEY, organizationId, 'invitations'],
+    refetchInterval: 30000,
     queryFn: () =>
-      listOrganizationMembers(organizationId as number).then((response) => response.data.data),
-    enabled: organizationId !== null,
+      listOrganizationInvitations(organizationId).then((response) => response.data.data),
   })
+}
+
+export function useOrganizations() {
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: ORGANIZATION_QUERY_KEY,
+    queryFn: () => listOrganizations().then((response) => response.data.data),
+  })
+  return {
+    ...query,
+    refetch: () => queryClient.invalidateQueries({ queryKey: ORGANIZATION_QUERY_KEY }),
+  }
+}
+
+export function useOrganizationMembers(organizationId: number) {
+  return useQuery(organizationMembersOptions(organizationId))
+}
+
+export function useOrganizationSearch(organizations: Organization[], search: string) {
+  const term = search.trim().toLowerCase()
+  const organizationsToSearch = term ? organizations : []
+  const members = useQueries({
+    queries: organizationsToSearch.map(({ id }) => organizationMembersOptions(id)),
+  })
+  const invitations = useQueries({
+    queries: organizationsToSearch.map(({ id }) => organizationInvitationsOptions(id)),
+  })
+
+  function matches(value: string | null) {
+    return value?.toLowerCase().includes(term) ?? false
+  }
+
+  return {
+    organizations: term
+      ? organizationsToSearch.filter(
+          (organization, index) =>
+            matches(organization.name) ||
+            members[index].data?.some(({ email }) => matches(email)) ||
+            invitations[index].data?.some(
+              ({ status, email }) => status !== 'accepted' && matches(email),
+            ),
+        )
+      : organizations,
+    isSearching:
+      members.some((query) => query.isPending) || invitations.some((query) => query.isPending),
+    hasEmailError:
+      members.some((query) => query.isError) || invitations.some((query) => query.isError),
+  }
 }
 
 export function useCreateOrganization() {
@@ -74,12 +128,7 @@ export function useRemoveOrganizationMember() {
 }
 
 export function useOrganizationInvitations(organizationId: number) {
-  return useQuery({
-    queryKey: [...ORGANIZATION_QUERY_KEY, organizationId, 'invitations'],
-    refetchInterval: 30000,
-    queryFn: () =>
-      listOrganizationInvitations(organizationId).then((response) => response.data.data),
-  })
+  return useQuery(organizationInvitationsOptions(organizationId))
 }
 
 export function useInviteOrganizationOwner() {
