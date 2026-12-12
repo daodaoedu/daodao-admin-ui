@@ -1,9 +1,70 @@
 import { AxiosError, type AxiosResponse } from 'axios'
 import { describe, expect, it } from 'vitest'
+import type { OrganizationInvitation } from '@/api/types'
 import {
   canApproveOrganizationInvitation,
+  getOrganizationInvitationStatus,
   organizationOperationError,
+  summarizeOrganizationInvitations,
 } from '../organization-invitation'
+
+describe('organization invitation summaries', () => {
+  const now = Date.parse('2026-12-12T00:00:00Z')
+  function invitation(
+    status: OrganizationInvitation['status'],
+    expiresAt = '2026-12-19T00:00:00Z',
+  ): OrganizationInvitation {
+    return {
+      id: 1,
+      organizationId: 1,
+      email: 'owner@example.com',
+      status,
+      expiresAt,
+      createdAt: '2026-12-12T00:00:00Z',
+      deliveryStatus: 'sent',
+      requests: [],
+    }
+  }
+
+  it('counts pending and revoked invitations without counting joined owners', () => {
+    expect(
+      summarizeOrganizationInvitations(
+        [
+          invitation('pending'),
+          invitation('pending'),
+          invitation('accepted'),
+          invitation('revoked'),
+        ],
+        now,
+      ),
+    ).toEqual([
+      { status: 'pending', count: 2 },
+      { status: 'revoked', count: 1 },
+    ])
+  })
+
+  it('expires pending invitations at the exact expiry boundary without waiting for the server', () => {
+    expect(
+      summarizeOrganizationInvitations(
+        [invitation('pending', '2026-12-12T00:00:00Z'), invitation('expired')],
+        now,
+      ),
+    ).toEqual([{ status: 'expired', count: 2 }])
+  })
+
+  it('preserves accepted and revoked statuses after their original expiry', () => {
+    for (const status of ['accepted', 'revoked'] as const) {
+      expect(getOrganizationInvitationStatus(invitation(status, '2026-12-01T00:00:00Z'), now)).toBe(
+        status,
+      )
+    }
+  })
+
+  it('returns no statuses when there are no invitations left to show', () => {
+    expect(summarizeOrganizationInvitations([], now)).toEqual([])
+    expect(summarizeOrganizationInvitations([invitation('accepted')], now)).toEqual([])
+  })
+})
 
 describe('organization invitation approval', () => {
   const now = Date.parse('2026-11-04T00:00:00Z')
