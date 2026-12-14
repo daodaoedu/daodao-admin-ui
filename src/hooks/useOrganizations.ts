@@ -18,23 +18,49 @@ import {
   revokeOrganizationInvitation,
   updateOrganization,
 } from '@/api/admin-organization'
-import type { Organization, OrganizationCreate, OrganizationUpdate } from '@/api/types'
+import type {
+  Organization,
+  OrganizationCreate,
+  OrganizationInvitation,
+  OrganizationUpdate,
+} from '@/api/types'
+
+import { waitForOrganizationRead } from '@/lib/organization-reads'
 
 const ORGANIZATION_QUERY_KEY = ['admin', 'organizations'] as const
 
 function organizationMembersOptions(organizationId: number) {
   return queryOptions({
     queryKey: [...ORGANIZATION_QUERY_KEY, organizationId, 'members'],
-    queryFn: () => listOrganizationMembers(organizationId).then((response) => response.data.data),
+    queryFn: async ({ client, signal }) => {
+      await waitForOrganizationRead(client, signal)
+      return (await listOrganizationMembers(organizationId)).data.data
+    },
   })
 }
 
 function organizationInvitationsOptions(organizationId: number) {
-  return queryOptions({
+  return queryOptions<OrganizationInvitation[]>({
     queryKey: [...ORGANIZATION_QUERY_KEY, organizationId, 'invitations'],
-    refetchInterval: 30000,
-    queryFn: () =>
-      listOrganizationInvitations(organizationId).then((response) => response.data.data),
+    refetchInterval: (query) =>
+      query.state.data?.some(({ status }) => status === 'pending') ? 30_000 : false,
+    queryFn: async ({ client, queryKey, signal }) => {
+      await waitForOrganizationRead(client, signal)
+      const { data } = await listOrganizationInvitations(organizationId)
+      const previous = client.getQueryData<OrganizationInvitation[]>(queryKey)
+      // Search also observes members while the details row is collapsed.
+      if (previous) {
+        const accepted = new Set(
+          previous.filter((item) => item.status === 'accepted').map((item) => item.id),
+        )
+        if (data.data.some((item) => item.status === 'accepted' && !accepted.has(item.id))) {
+          await client.invalidateQueries({
+            queryKey: organizationMembersOptions(organizationId).queryKey,
+          })
+        }
+      }
+      return data.data
+    },
   })
 }
 

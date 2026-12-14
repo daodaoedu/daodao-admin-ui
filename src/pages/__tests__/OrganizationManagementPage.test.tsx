@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OrganizationInvitation } from '@/api/types'
 import { OrganizationManagementPage } from '../OrganizationManagementPage'
@@ -57,7 +57,9 @@ function renderPage(invitations: OrganizationInvitation[]) {
   api.listOrganizationInvitations.mockImplementation(async (organizationId: number) => ({
     data: { data: invitations.filter((item) => item.organizationId === organizationId) },
   }))
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  })
   clients.push(client)
   render(
     <QueryClientProvider client={client}>
@@ -113,6 +115,39 @@ describe('organization search', () => {
     expect(screen.queryByRole('button', { name: 'Test organization' })).not.toBeInTheDocument()
   })
 
+  it('keeps a collapsed email match when polling discovers the owner joined', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      renderPage([invitation('pending')])
+      const row = await organizationRow()
+      expect(await row.findByText('待加入 1')).toBeInTheDocument()
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'OWNER@EXAMPLE' } })
+      await waitFor(() => expect(screen.queryByText(/正在搜尋 Email/)).not.toBeInTheDocument())
+      expect(row.getByRole('button', { name: 'Test organization' })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      )
+      api.listOrganizationMembers.mockImplementation(async (id: number) => ({
+        data: {
+          data:
+            id === 1 ? [{ id: 10, userId: 100, email: 'owner@example.com', role: 'owner' }] : [],
+        },
+      }))
+      api.listOrganizationInvitations.mockImplementation(async (id: number) => ({
+        data: { data: id === 1 ? [invitation('accepted')] : [] },
+      }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000)
+      })
+      expect(await screen.findByText('無待處理邀請')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Test organization' }))
+      expect(await screen.findByText('owner@example.com')).toBeInTheDocument()
+      expect(screen.getByText('目前沒有待處理的邀請。')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reports incomplete email results when a lookup fails', async () => {
     renderPage([])
     api.listOrganizationMembers.mockRejectedValue(new Error('Unavailable'))
@@ -133,6 +168,25 @@ describe('organization list invitation status', () => {
     expect(screen.getByRole('columnheader', { name: 'Owner 邀請' })).toBeInTheDocument()
     expect(row.getByText('啟用中')).toBeInTheDocument()
     expect(await row.findByText('待加入 1')).toBeInTheDocument()
+  })
+
+  it('skips periodic reads for settled invitations but still supports manual refresh', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      renderPage([invitation('revoked')])
+      const row = await organizationRow()
+      expect(await row.findByText('已撤銷 1')).toBeInTheDocument()
+      api.listOrganizationInvitations.mockClear()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+      })
+      expect(api.listOrganizationInvitations).not.toHaveBeenCalled()
+      api.listOrganizationInvitations.mockResolvedValue({ data: { data: [] } })
+      fireEvent.click(screen.getByRole('button', { name: '重新整理' }))
+      expect(await row.findByText('無邀請紀錄')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('refreshes owner invitation status from the list refresh button', async () => {

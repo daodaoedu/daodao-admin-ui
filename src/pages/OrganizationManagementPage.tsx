@@ -255,27 +255,14 @@ function OrganizationFormDialog({
 }
 
 function MemberPanel({ organization }: { organization: Organization }) {
-  const {
-    data: members,
-    isLoading,
-    isError,
-    refetch: refetchMembers,
-  } = useOrganizationMembers(organization.id)
+  const { data: members, isLoading, isError } = useOrganizationMembers(organization.id)
   const invitationQuery = useOrganizationInvitations(organization.id)
-  const acceptedCount = invitationQuery.data?.filter(({ status }) => status === 'accepted').length
-  const previousAcceptedCount = useRef(acceptedCount)
   const addMutation = useInviteOrganizationOwner()
   const removeMutation = useRemoveOrganizationMember()
   const [email, setEmail] = useState('')
   const [emailError, setEmailError] = useState('')
   const [addMessage, setAddMessage] = useState('')
   const isAdding = addMutation.isPending
-
-  useEffect(() => {
-    if (acceptedCount === undefined) return
-    if (acceptedCount > (previousAcceptedCount.current ?? 0)) void refetchMembers()
-    previousAcceptedCount.current = acceptedCount
-  }, [acceptedCount, refetchMembers])
 
   async function handleAdd(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
