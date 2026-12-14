@@ -148,6 +148,47 @@ describe('organization search', () => {
     }
   })
 
+  it('discards a stale first member response when acceptance wins the race', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      renderPage([invitation('pending')])
+      const row = await organizationRow()
+      expect(await row.findByText('待加入 1')).toBeInTheDocument()
+      let finish = () => {}
+      let start = () => {}
+      const started = new Promise<void>((resolve) => {
+        start = resolve
+      })
+      const pending = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      api.listOrganizationMembers.mockImplementation(async (id: number) => {
+        if (id === 1) {
+          start()
+          await pending
+        }
+        return { data: { data: [] } }
+      })
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'OWNER@EXAMPLE' } })
+      await started
+      api.listOrganizationMembers.mockResolvedValue({
+        data: { data: [{ id: 10, userId: 100, email: 'owner@example.com', role: 'owner' }] },
+      })
+      api.listOrganizationInvitations.mockImplementation(async (id: number) => ({
+        data: { data: id === 1 ? [invitation('accepted')] : [] },
+      }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000)
+        finish()
+      })
+      expect(await screen.findByText('無待處理邀請')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Test organization' }))
+      expect(await screen.findByText('owner@example.com')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reports incomplete email results when a lookup fails', async () => {
     renderPage([])
     api.listOrganizationMembers.mockRejectedValue(new Error('Unavailable'))

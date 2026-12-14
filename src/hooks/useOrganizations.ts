@@ -54,9 +54,13 @@ function organizationInvitationsOptions(organizationId: number) {
           previous.filter((item) => item.status === 'accepted').map((item) => item.id),
         )
         if (data.data.some((item) => item.status === 'accepted' && !accepted.has(item.id))) {
-          await client.invalidateQueries({
+          const members = {
             queryKey: organizationMembersOptions(organizationId).queryKey,
-          })
+            exact: true,
+          }
+          // Invalidation alone reuses an in-flight first read from before acceptance.
+          await client.cancelQueries(members)
+          await client.invalidateQueries(members)
         }
       }
       return data.data
