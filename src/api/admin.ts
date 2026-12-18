@@ -1,3 +1,4 @@
+import { LLM_PROVIDERS } from '@/constants/llmProviders'
 import apiClient, { sessionClient, slowApiClient } from './client'
 import type {
   AdminPingData,
@@ -100,8 +101,14 @@ export const deleteSystemPrompt = (id: number) =>
   )
 
 // ── LLM Models ────────────────────────────────────────────
-export const listLLMModels = (params?: { provider?: string; is_active?: boolean }) =>
-  apiClient.get<ApiResponse<LLMModel[]>>('/api/v1/admin/llm-models', { params })
+export const listLLMModels = async (params?: { provider?: string; is_active?: boolean }) => {
+  const response = await apiClient.get<ApiResponse<LLMModel[]>>('/api/v1/admin/llm-models', {
+    params,
+  })
+  // Older deployments may still return active models from retired providers.
+  response.data.data = response.data.data.filter((model) => LLM_PROVIDERS.includes(model.provider))
+  return response
+}
 
 export const createLLMModel = (data: LLMModelCreate) =>
   apiClient.post<ApiResponse<LLMModel>>('/api/v1/admin/llm-models', data)

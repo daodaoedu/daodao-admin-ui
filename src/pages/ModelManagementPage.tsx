@@ -15,20 +15,8 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input, Textarea } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
+import { LLM_PROVIDERS } from '@/constants/llmProviders'
 import { cn } from '@/lib/utils'
-
-const PROVIDERS = [
-  'groq',
-  'openai',
-  'anthropic',
-  'gemini',
-  'cloudflare',
-  'nvidia',
-  'cerebras',
-  'openrouter',
-  'ollama_cloud',
-  'ollama',
-]
 
 interface FormState {
   provider: string
@@ -81,7 +69,7 @@ function ModelForm({
         <Select
           value={form.provider}
           onValueChange={(v) => setForm((prev) => ({ ...prev, provider: v }))}
-          options={PROVIDERS.map((p) => ({ value: p, label: p }))}
+          options={LLM_PROVIDERS.map((p) => ({ value: p, label: p }))}
           placeholder="選擇…"
           disabled={!!initial?.provider}
           triggerClassName="py-1.5"

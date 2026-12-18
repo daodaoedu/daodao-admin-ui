@@ -22,6 +22,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { Input, Textarea } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
+import { LLM_PROVIDERS } from '@/constants/llmProviders'
 
 /** 將原始後端錯誤訊息轉為使用者友善文字 */
 function _toFriendlyError(raw: string | null | undefined): string {
@@ -352,18 +353,6 @@ function InsightTab() {
     }
   }
 
-  const PROVIDERS = [
-    'groq',
-    'anthropic',
-    'gemini',
-    'openai',
-    'cloudflare',
-    'nvidia',
-    'cerebras',
-    'openrouter',
-    'ollama_cloud',
-    'ollama',
-  ]
   const INCLUDE_LABELS: Record<string, string> = {
     include_user_profile: '使用者個人資訊',
     include_practice_info: '實踐資訊',
@@ -428,7 +417,7 @@ function InsightTab() {
               setSelectedProvider(v)
               setSelectedModelId(null)
             }}
-            options={PROVIDERS.map((p) => ({ value: p, label: p }))}
+            options={LLM_PROVIDERS.map((p) => ({ value: p, label: p }))}
             placeholder="Provider…"
             triggerClassName="text-xs py-1 px-2"
           />
