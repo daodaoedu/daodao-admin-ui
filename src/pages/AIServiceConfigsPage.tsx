@@ -149,6 +149,7 @@ export function AIServiceConfigsPage() {
   const services = ['全部', ...Array.from(new Set(data.map((c) => c.service))).sort()]
   const filtered = activeService === '全部' ? data : data.filter((c) => c.service === activeService)
 
+  const editModel = models.find((model) => model.id === editForm.model_id)
   const modelOptions = models.map((m) => ({ value: String(m.id), label: modelLabel(m) }))
   const promptOptions = [
     { value: '', label: '無' },
@@ -497,7 +498,7 @@ export function AIServiceConfigsPage() {
                 </label>
                 <Select
                   id="edit-cfg-model"
-                  value={editForm.model_id ? String(editForm.model_id) : ''}
+                  value={editModel ? String(editModel.id) : ''}
                   onValueChange={(v) => setEditField('model_id', v ? Number(v) : undefined)}
                   options={modelOptions}
                   placeholder="選擇模型…"
@@ -615,7 +616,7 @@ export function AIServiceConfigsPage() {
               onClick={() => {
                 if (editingConfig) updateMut.mutate({ id: editingConfig.id, data: editForm })
               }}
-              disabled={updateMut.isPending}
+              disabled={updateMut.isPending || !editModel}
             >
               {updateMut.isPending ? '儲存中…' : '儲存'}
             </Button>
@@ -698,7 +699,7 @@ function ConfigRow({
             <span className="ml-1 text-xs text-muted-foreground">({model.provider})</span>
           </span>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-muted-foreground">模型暫不可用</span>
         )}
       </TableCell>
       <TableCell className="text-sm text-muted-foreground max-w-[120px] truncate">
@@ -737,7 +738,7 @@ function ConfigRow({
               size="xs"
               variant="secondary"
               onClick={onActivate}
-              disabled={isActivating}
+              disabled={isActivating || !model}
             >
               {isActivating ? '啟用中…' : '啟用'}
             </Button>
