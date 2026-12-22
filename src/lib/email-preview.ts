@@ -17,15 +17,14 @@ const EMAIL_COLORS = {
 const EMAIL_ASSETS = {
   logo: 'https://assets.daodao.so/images/emails/logo.png',
   banner: 'https://assets.daodao.so/images/emails/banner.png',
-  threads: 'https://assets.daodao.so/images/emails/threads.png',
-  facebook: 'https://assets.daodao.so/images/emails/facebook.png',
-  instagram: 'https://assets.daodao.so/images/emails/instagram.png',
-  linkedin: 'https://assets.daodao.so/images/emails/linkedin.png',
+  // Use the existing server proxy so the preview loads the deployed email PNGs for its environment.
+  threads: '/daodao-server/images/emails/threads-gray.png',
+  instagram: '/daodao-server/images/emails/instagram-gray.png',
+  linkedin: '/daodao-server/images/emails/linkedin-gray.png',
 } as const
 
 const SOCIAL_LINKS = {
   threads: 'https://www.threads.net/@daodao_learn',
-  facebook: 'https://www.facebook.com/daodaoedu/',
   instagram: 'https://www.instagram.com/daodao_learn/',
   linkedin: 'https://www.linkedin.com/company/daodaolearn/',
 } as const
@@ -82,7 +81,6 @@ export function renderEmailPreview(options: PreviewEmailOptions): string {
       <tr><td align="center" style="padding-bottom:16px;">
         <table role="presentation" cellpadding="0" cellspacing="0"><tr>
           <td style="padding:0 8px;"><a href="${SOCIAL_LINKS.threads}"><img src="${EMAIL_ASSETS.threads}" alt="Threads" width="32" height="32" style="display:block;"></a></td>
-          <td style="padding:0 8px;"><a href="${SOCIAL_LINKS.facebook}"><img src="${EMAIL_ASSETS.facebook}" alt="Facebook" width="32" height="32" style="display:block;"></a></td>
           <td style="padding:0 8px;"><a href="${SOCIAL_LINKS.instagram}"><img src="${EMAIL_ASSETS.instagram}" alt="Instagram" width="32" height="32" style="display:block;"></a></td>
           <td style="padding:0 8px;"><a href="${SOCIAL_LINKS.linkedin}"><img src="${EMAIL_ASSETS.linkedin}" alt="LinkedIn" width="32" height="32" style="display:block;"></a></td>
         </tr></table>
