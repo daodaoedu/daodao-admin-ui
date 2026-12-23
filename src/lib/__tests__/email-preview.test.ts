@@ -40,13 +40,22 @@ describe('renderEmailPreview', () => {
     expect(html).toContain('display:none')
   })
 
-  it('renders banner and footer with social links', () => {
+  it('renders the three grey social icons from the server proxy', () => {
     const html = renderEmailPreview({ content: '' })
     expect(html).toContain('島島阿學')
-    expect(html).toContain('threads.net')
-    expect(html).toContain('facebook.com')
-    expect(html).toContain('instagram.com')
-    expect(html).toContain('linkedin.com')
+    expect(html).toContain('href="https://www.threads.net/@daodao_learn"')
+    expect(html).toContain('href="https://www.instagram.com/daodao_learn/"')
+    expect(html).toContain('href="https://www.linkedin.com/company/daodaolearn/"')
+    expect(html).not.toMatch(/facebook/i)
+    expect(html).toContain(
+      'src="/daodao-server/images/emails/threads-gray.png" alt="Threads" width="32" height="32"',
+    )
+    expect(html).toContain(
+      'src="/daodao-server/images/emails/instagram-gray.png" alt="Instagram" width="32" height="32"',
+    )
+    expect(html).toContain(
+      'src="/daodao-server/images/emails/linkedin-gray.png" alt="LinkedIn" width="32" height="32"',
+    )
   })
 })
 
